@@ -9,8 +9,14 @@ import {
   countOpaquePixels,
   createPixelBuffer,
   drawBrushLine,
+  blitBuffer,
+  clampRect,
+  clearRect,
+  cropBuffer,
   drawBrushPoint,
   drawRect,
+  normalizeCellRect,
+  rectContains,
   extractPalette,
   floodFill,
   getPixel,
@@ -21,6 +27,21 @@ import {
   type PixelBuffer,
   type Rgba,
 } from '../../src/editor/pixelOps';
+import {
+  MAX_LAYERS,
+  activeLayer,
+  activeLayerBuffer,
+  addLayer,
+  compositeDocument,
+  createPixelDocument,
+  deleteActiveLayer,
+  duplicateActiveLayer,
+  moveActiveLayer,
+  restoreDocument,
+  setActiveLayer,
+  snapshotDocument,
+  toggleLayerVisibility,
+} from '../../src/editor/pixelDocument';
 import { encodePng, encodePixelBufferPng } from '../../src/editor/pngCodec';
 import { inspectResourceFile } from '../../src/library/importResource';
 
@@ -306,4 +327,159 @@ describe('pngCodec: PNG RGBA sin dependencias', () => {
     const inspection = inspectResourceFile(png, 'maximo.png');
     expect(inspection.ok).toBe(true);
   });
+
+
+describe('selección y portapapeles', () => {
+  it('normaliza y recorta rectángulos a los límites del lienzo', () => {
+    expect(normalizeCellRect(4, 3, 1, 1, 10, 8)).toEqual({ x: 1, y: 1, width: 4, height: 3 });
+    expect(normalizeCellRect(-5, -3, 2, 2, 10, 8)).toEqual({ x: 0, y: 0, width: 3, height: 3 });
+    expect(normalizeCellRect(0, 0, 99, 99, 10, 8)).toEqual({ x: 0, y: 0, width: 10, height: 8 });
+    expect(clampRect({ x: -2, y: -2, width: 6, height: 6 }, 4, 4)).toEqual({
+      x: 0,
+      y: 0,
+      width: 4,
+      height: 4,
+    });
+    expect(clampRect({ x: 8, y: 0, width: 3, height: 3 }, 4, 4)).toBeNull();
+    expect(rectContains({ x: 1, y: 1, width: 3, height: 2 }, 3, 2)).toBe(true);
+    expect(rectContains({ x: 1, y: 1, width: 3, height: 2 }, 4, 2)).toBe(false);
+    expect(rectContains({ x: 1, y: 1, width: 3, height: 2 }, 1, 3)).toBe(false);
+  });
+
+  it('copia, pega con recorte, ignora transparencia y borra rectángulos', () => {
+    const source = createPixelBuffer(6, 4);
+    setPixel(source, 1, 1, RED);
+    setPixel(source, 2, 1, BLUE);
+    setPixel(source, 1, 2, RED);
+
+    const cropped = cropBuffer(source, { x: 1, y: 1, width: 2, height: 2 });
+    expect(cropped).not.toBeNull();
+    if (!cropped) return;
+    expect(cropped.width).toBe(2);
+    expect(cropped.height).toBe(2);
+    expect(getPixel(cropped, 0, 0)).toEqual(RED);
+    expect(getPixel(cropped, 1, 0)).toEqual(BLUE);
+    expect(getPixel(cropped, 1, 1)).toEqual(TRANSPARENT);
+    expect(cropBuffer(source, { x: 10, y: 10, width: 2, height: 2 })).toBeNull();
+
+    const dest = createPixelBuffer(4, 4);
+    const under: Rgba = { r: 1, g: 2, b: 3, a: 255 };
+    setPixel(dest, 3, 3, under);
+    // Pegar en (2, 2): se recorta la parte que sale y la casilla transparente no borra lo que hay debajo.
+    expect(blitBuffer(dest, cropped, 2, 2)).toBe(true);
+    expect(getPixel(dest, 2, 2)).toEqual(RED);
+    expect(getPixel(dest, 3, 2)).toEqual(BLUE);
+    expect(getPixel(dest, 3, 3)).toEqual(under);
+
+    const opaque = createPixelBuffer(1, 1, { r: 9, g: 9, b: 9, a: 255 });
+    const transparent = createPixelBuffer(1, 1);
+    expect(blitBuffer(opaque, transparent, 0, 0, { skipTransparent: false })).toBe(true);
+    expect(getPixel(opaque, 0, 0)).toEqual(TRANSPARENT);
+    expect(blitBuffer(opaque, cropped, 9, 9)).toBe(false);
+
+    const cleared = createPixelBuffer(3, 3, RED);
+    expect(clearRect(cleared, { x: 1, y: 1, width: 2, height: 2 })).toBe(true);
+    expect(countOpaquePixels(cleared)).toBe(5);
+    expect(getPixel(cleared, 2, 2)).toEqual(TRANSPARENT);
+    expect(clearRect(cleared, { x: 1, y: 1, width: 2, height: 2 })).toBe(false);
+    expect(clearRect(cleared, { x: 20, y: 20, width: 2, height: 2 })).toBe(false);
+  });
+});
+
+describe('documento con capas', () => {
+  const GREEN: Rgba = { r: 34, g: 197, b: 94, a: 255 };
+  const HALF_BLUE: Rgba = { r: 0, g: 0, b: 255, a: 128 };
+
+  it('crea una capa inicial desde un buffer y compone capas visibles de abajo arriba', () => {
+    const base = createPixelBuffer(2, 1, RED);
+    const doc = createPixelDocument(2, 1, base);
+    expect(doc.layers).toHaveLength(1);
+    expect(activeLayer(doc)?.name).toBe('Capa 1');
+    // La capa es una copia: modificar el original no afecta al documento.
+    setPixel(base, 0, 0, BLUE);
+    expect(getPixel(activeLayerBuffer(doc)!, 0, 0)).toEqual(RED);
+
+    expect(addLayer(doc)).toBe(true);
+    expect(doc.layers).toHaveLength(2);
+    expect(doc.activeIndex).toBe(1);
+    expect(addLayer(doc)).toBe(true);
+    const top = activeLayerBuffer(doc)!;
+    setPixel(top, 1, 0, GREEN);
+    // La capa superior tapa a la inferior donde pinta.
+    let composite = compositeDocument(doc);
+    expect(getPixel(composite, 0, 0)).toEqual(RED);
+    expect(getPixel(composite, 1, 0)).toEqual(GREEN);
+
+    expect(toggleLayerVisibility(doc, 2)).toBe(true);
+    composite = compositeDocument(doc);
+    expect(getPixel(composite, 1, 0)).toEqual(RED);
+    expect(toggleLayerVisibility(doc, 2)).toBe(true);
+    expect(getPixel(compositeDocument(doc), 1, 0)).toEqual(GREEN);
+    expect(toggleLayerVisibility(doc, 9)).toBe(false);
+  });
+
+  it('mezcla alfa parcial sobre la capa inferior y respeta capas ocultas', () => {
+    const doc = createPixelDocument(1, 1, createPixelBuffer(1, 1, RED));
+    addLayer(doc);
+    setPixel(activeLayerBuffer(doc)!, 0, 0, HALF_BLUE);
+    const blended = getPixel(compositeDocument(doc), 0, 0);
+    expect(blended).not.toBeNull();
+    if (!blended) return;
+    expect(blended.a).toBe(255);
+    // Azul al 50% sobre rojo (220, 38, 38): r ~ 110, g ~ 19, b ~ 147.
+    expect(Math.abs(blended.r - 110)).toBeLessThanOrEqual(2);
+    expect(Math.abs(blended.g - 19)).toBeLessThanOrEqual(2);
+    expect(Math.abs(blended.b - 147)).toBeLessThanOrEqual(2);
+  });
+
+  it('añade, duplica, reordena, elimina y limita capas', () => {
+    const doc = createPixelDocument(1, 1);
+    setPixel(activeLayerBuffer(doc)!, 0, 0, RED);
+    expect(duplicateActiveLayer(doc)).toBe(true);
+    expect(doc.layers).toHaveLength(2);
+    expect(doc.activeIndex).toBe(1);
+    expect(getPixel(activeLayerBuffer(doc)!, 0, 0)).toEqual(RED);
+    // La copia es independiente de la original.
+    setPixel(activeLayerBuffer(doc)!, 0, 0, BLUE);
+    expect(getPixel({ width: 1, height: 1, data: doc.layers[0]!.data }, 0, 0)).toEqual(RED);
+
+    expect(moveActiveLayer(doc, 1)).toBe(false);
+    expect(moveActiveLayer(doc, -1)).toBe(true);
+    expect(doc.activeIndex).toBe(0);
+    expect(getPixel({ width: 1, height: 1, data: doc.layers[0]!.data }, 0, 0)).toEqual(BLUE);
+    expect(getPixel({ width: 1, height: 1, data: doc.layers[1]!.data }, 0, 0)).toEqual(RED);
+
+    expect(setActiveLayer(doc, 1)).toBe(true);
+    expect(setActiveLayer(doc, 5)).toBe(false);
+    expect(deleteActiveLayer(doc)).toBe(true);
+    expect(doc.layers).toHaveLength(1);
+    expect(deleteActiveLayer(doc)).toBe(false);
+
+    while (doc.layers.length < MAX_LAYERS) expect(addLayer(doc)).toBe(true);
+    expect(addLayer(doc)).toBe(false);
+    expect(duplicateActiveLayer(doc)).toBe(false);
+  });
+
+  it('guarda y restaura instantáneas completas del documento', () => {
+    const doc = createPixelDocument(2, 2);
+    setPixel(activeLayerBuffer(doc)!, 0, 0, RED);
+    addLayer(doc);
+    setPixel(activeLayerBuffer(doc)!, 1, 1, BLUE);
+    const snapshot = snapshotDocument(doc);
+
+    setPixel(activeLayerBuffer(doc)!, 0, 0, { r: 1, g: 1, b: 1, a: 255 });
+    deleteActiveLayer(doc);
+    expect(doc.layers).toHaveLength(1);
+
+    restoreDocument(doc, snapshot);
+    expect(doc.layers).toHaveLength(2);
+    expect(doc.activeIndex).toBe(1);
+    expect(getPixel(activeLayerBuffer(doc)!, 1, 1)).toEqual(BLUE);
+    expect(getPixel({ width: 2, height: 2, data: doc.layers[0]!.data }, 0, 0)).toEqual(RED);
+    // Restaurar copia los datos: cambiar la instantánea después no altera el documento.
+    (snapshot.layers[1]!.data as Uint8Array)[12] = 1;
+    expect(getPixel(activeLayerBuffer(doc)!, 1, 1)).toEqual(BLUE);
+    expect(getPixel({ width: 2, height: 2, data: doc.layers[0]!.data }, 0, 0)).toEqual(RED);
+  });
+});
 });

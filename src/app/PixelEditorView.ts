@@ -1,7 +1,8 @@
 // Vista del editor de pixel art (Fase 4). Solo DOM y Canvas 2D: dibuja un
-// buffer RGBA con operaciones puras (src/editor/pixelOps.ts), codifica PNG con
-// src/editor/pngCodec.ts y guarda el resultado en la biblioteca (como recurso
-// importado nuevo o actualizando uno importado existente).
+// documento con capas (src/editor/pixelDocument.ts) usando operaciones puras
+// (src/editor/pixelOps.ts), codifica PNG con src/editor/pngCodec.ts y guarda
+// el resultado en la biblioteca (recurso nuevo o el mismo recurso actualizado)
+// o lo exporta/importa como archivo PNG.
 
 import type { ResourceCategory } from '../assets/library';
 import { encodePixelBufferPng } from '../editor/pngCodec';
@@ -10,28 +11,57 @@ import {
   MAX_BRUSH_SIZE,
   MAX_EDITOR_SIDE,
   TRANSPARENT,
+  blitBuffer,
+  clampRect,
+  clearRect,
   colorToCss,
   colorToHex,
   countOpaquePixels,
-  createPixelBuffer,
+  cropBuffer,
   drawBrushLine,
   drawBrushPoint,
   drawRect,
   extractPalette,
   floodFill,
   getPixel,
+  normalizeCellRect,
   parseHexColor,
+  rectContains,
   type MirrorOptions,
   type PixelBuffer,
+  type PixelRect,
   type Rgba,
 } from '../editor/pixelOps';
+import {
+  MAX_LAYERS,
+  activeLayer,
+  activeLayerBuffer,
+  addLayer,
+  compositeDocument,
+  createPixelDocument,
+  deleteActiveLayer,
+  duplicateActiveLayer,
+  moveActiveLayer,
+  restoreDocument,
+  setActiveLayer,
+  snapshotByteLength,
+  snapshotDocument,
+  toggleLayerVisibility,
+  type PixelDocument,
+  type PixelDocumentSnapshot,
+} from '../editor/pixelDocument';
 import { categoryLabel } from '../library/catalog';
-import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, slugifyResourceName } from '../library/importResource';
+import {
+  MAX_DESCRIPTION_LENGTH,
+  MAX_NAME_LENGTH,
+  inspectResourceFile,
+  slugifyResourceName,
+} from '../library/importResource';
 import type { LibraryService } from '../library/libraryService';
 import type { LibraryItem } from '../library/model';
 import { createImageThumbnailDataUrl } from './thumbnails';
 
-export type PixelTool = 'pencil' | 'eraser' | 'fill' | 'eyedropper' | 'line' | 'rect' | 'pan';
+export type PixelTool = 'pencil' | 'eraser' | 'fill' | 'eyedropper' | 'line' | 'rect' | 'select' | 'pan';
 export type PixelLogTone = 'info' | 'ok' | 'error';
 
 type NewPreset = 'tileset' | 'spritesheet';
@@ -98,6 +128,11 @@ const TOOLS: readonly { readonly id: PixelTool; readonly label: string; readonly
     hint: 'Arrastra para dibujar el contorno de un rectángulo.',
   },
   {
+    id: 'select',
+    label: 'Selección',
+    hint: 'Arrastra para seleccionar un rectángulo. Arrastra dentro de la selección para mover sus píxeles; usa Copiar, Cortar, Pegar o Borrar.',
+  },
+  {
     id: 'pan',
     label: 'Mover',
     hint: 'Arrastra para desplazar el lienzo cuando esté ampliado. No modifica el dibujo.',
@@ -111,10 +146,12 @@ const TOOL_HINTS: Readonly<Record<PixelTool, string>> = {
   eyedropper: TOOLS[3]?.hint ?? '',
   line: TOOLS[4]?.hint ?? '',
   rect: TOOLS[5]?.hint ?? '',
-  pan: TOOLS[6]?.hint ?? '',
+  select: TOOLS[6]?.hint ?? '',
+  pan: TOOLS[7]?.hint ?? '',
 };
 
 const HISTORY_LIMIT = 50;
+const HISTORY_MAX_BYTES = 24 * 1024 * 1024;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 24;
 const MAX_CANVAS_DEVICE_SIDE = 1536;
@@ -145,6 +182,9 @@ export interface PixelEditorContext {
   readonly editingBuiltin: boolean;
   readonly paletteCount: number;
   readonly opaquePixels: number;
+  readonly layerCount: number;
+  readonly activeLayer: string;
+  readonly selection: string | null;
 }
 
 export interface PixelEditorViewOptions {
@@ -177,9 +217,29 @@ interface StrokeState {
   readonly startY: number;
   lastX: number;
   lastY: number;
-  /** Copia de los pixeles antes del trazo (para deshacer). */
-  readonly snapshot: Uint8Array;
+  /** Documento completo antes del trazo (para deshacer). */
+  readonly snapshot: PixelDocumentSnapshot;
+  /** Pixeles de la capa activa antes del trazo (para previsualizar formas). */
+  readonly layerDataBefore: Uint8Array;
   historyPushed: boolean;
+}
+
+interface SelectDragState {
+  readonly pointerId: number;
+  readonly mode: 'marquee' | 'move';
+  readonly startX: number;
+  readonly startY: number;
+  currentX: number;
+  currentY: number;
+  readonly previousSelection: PixelRect | null;
+  readonly moveData: PixelBuffer | null;
+  readonly originX: number;
+  readonly originY: number;
+}
+
+interface HistoryEntry {
+  readonly snapshot: PixelDocumentSnapshot;
+  readonly bytes: number;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -278,7 +338,7 @@ function loadImageRgba(url: string): Promise<LoadedImage | null> {
 }
 
 export class PixelEditorView {
-  private buffer: PixelBuffer | null = null;
+  private doc: PixelDocument | null = null;
   private zoom = 8;
   private tool: PixelTool = 'pencil';
   private color: Rgba = parseHexColor('#4c8dff') ?? { r: 76, g: 141, b: 255, a: 255 };
@@ -287,8 +347,11 @@ export class PixelEditorView {
   private mirrorX = false;
   private mirrorY = false;
   private palette: Rgba[] = [];
-  private undoStack: Uint8Array[] = [];
-  private redoStack: Uint8Array[] = [];
+  private undoStack: HistoryEntry[] = [];
+  private redoStack: HistoryEntry[] = [];
+  private selection: PixelRect | null = null;
+  private clipboard: PixelBuffer | null = null;
+  private selectDrag: SelectDragState | null = null;
 
   private editingId: string | null = null;
   private editingImported = false;
@@ -330,6 +393,20 @@ export class PixelEditorView {
   private modeHintEl!: HTMLParagraphElement;
   private saveBtn!: HTMLButtonElement;
   private statusEl!: HTMLParagraphElement;
+  private importInput!: HTMLInputElement;
+  private exportBtn!: HTMLButtonElement;
+  private selectionLabel!: HTMLSpanElement;
+  private copySelBtn!: HTMLButtonElement;
+  private cutSelBtn!: HTMLButtonElement;
+  private pasteSelBtn!: HTMLButtonElement;
+  private deleteSelBtn!: HTMLButtonElement;
+  private deselectBtn!: HTMLButtonElement;
+  private layerListEl!: HTMLDivElement;
+  private layerAddBtn!: HTMLButtonElement;
+  private layerDuplicateBtn!: HTMLButtonElement;
+  private layerUpBtn!: HTMLButtonElement;
+  private layerDownBtn!: HTMLButtonElement;
+  private layerDeleteBtn!: HTMLButtonElement;
 
   constructor(
     private readonly root: HTMLElement,
@@ -347,7 +424,7 @@ export class PixelEditorView {
     this.refreshSourceOptions();
   }
 
-  /** Abre un recurso PNG de la biblioteca (incluido como copia o importado para editar). */
+  /** Abre un recurso PNG de la biblioteca para editarlo en su mismo recurso. */
   async openLibraryItem(id: string): Promise<void> {
     const item = this.options.getService()?.findItem(id);
     if (!item) {
@@ -359,12 +436,14 @@ export class PixelEditorView {
   }
 
   getContext(): PixelEditorContext | null {
-    const buffer = this.buffer;
-    if (!buffer) return null;
+    const doc = this.doc;
+    if (!doc) return null;
+    const composite = compositeDocument(doc);
     const toolDef = TOOLS.find((candidate) => candidate.id === this.tool) ?? TOOLS[0];
+    const selection = this.selection;
     return {
-      width: buffer.width,
-      height: buffer.height,
+      width: doc.width,
+      height: doc.height,
       tool: this.tool,
       toolLabel: toolDef?.label ?? this.tool,
       colorHex: colorToHex(this.color),
@@ -379,8 +458,34 @@ export class PixelEditorView {
       editingImported: this.editingImported,
       editingBuiltin: this.editingBuiltin,
       paletteCount: this.palette.length,
-      opaquePixels: countOpaquePixels(buffer),
+      opaquePixels: countOpaquePixels(composite),
+      layerCount: doc.layers.length,
+      activeLayer: activeLayer(doc)?.name ?? '',
+      selection: selection
+        ? `${selection.width} × ${selection.height} en (${selection.x}, ${selection.y})`
+        : null,
     };
+  }
+
+  private activeBuffer(): PixelBuffer | null {
+    return this.doc ? activeLayerBuffer(this.doc) : null;
+  }
+
+  private archiveSnapshot(snapshot: PixelDocumentSnapshot): HistoryEntry {
+    return { snapshot, bytes: snapshotByteLength(snapshot) };
+  }
+
+  private stackBytes(stack: readonly HistoryEntry[]): number {
+    return stack.reduce((total, entry) => total + entry.bytes, 0);
+  }
+
+  private pushUndo(snapshot: PixelDocumentSnapshot): void {
+    this.undoStack.push(this.archiveSnapshot(snapshot));
+    while (this.undoStack.length > 1 && this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
+    while (this.undoStack.length > 1 && this.stackBytes(this.undoStack) > HISTORY_MAX_BYTES) {
+      this.undoStack.shift();
+    }
+    this.redoStack = [];
   }
 
   // -------------------------------------------------------------------------
@@ -401,6 +506,28 @@ export class PixelEditorView {
     });
     this.dirtyEl = el('span', { class: 'px-dirty', text: 'Sin cambios' });
 
+    this.importInput = el('input', {
+      class: 'px-file-input',
+      attrs: { type: 'file', accept: 'image/png,.png', 'aria-label': 'Importar PNG como lienzo nuevo', hidden: '' },
+    });
+    this.importInput.addEventListener('change', () => {
+      const file = this.importInput.files?.[0] ?? null;
+      this.importInput.value = '';
+      if (file) void this.importPngFile(file);
+    });
+    const importButton = el('button', {
+      class: 'btn btn-small',
+      text: 'Importar PNG',
+      attrs: { type: 'button' },
+    });
+    importButton.addEventListener('click', () => this.importInput.click());
+    this.exportBtn = el('button', {
+      class: 'btn btn-small',
+      text: 'Exportar PNG',
+      attrs: { type: 'button' },
+    });
+    this.exportBtn.addEventListener('click', () => this.exportPng());
+
     const sourcePanel = el(
       'section',
       { class: 'ed-panel px-source-panel' },
@@ -414,11 +541,14 @@ export class PixelEditorView {
           this.sourceSelect,
         ),
         openButton,
+        importButton,
+        this.exportBtn,
         this.dirtyEl,
+        this.importInput,
       ),
       el('p', {
         class: 'ed-hint',
-        text: 'Elige un lienzo nuevo (tileset 64×32 o spritesheet 48×64) o un PNG de la biblioteca. Los recursos incluidos se abren como copia; los importados se editan directamente.',
+        text: 'Elige un lienzo nuevo (tileset 64×32 o spritesheet 48×64) o un PNG de la biblioteca para editar ese mismo recurso. También puedes importar un PNG de tu dispositivo como lienzo nuevo (máx. 512×512) o exportar el lienzo actual a archivo.',
       }),
     );
 
@@ -526,12 +656,34 @@ export class PixelEditorView {
     this.canvas.addEventListener('pointercancel', (event) => this.handlePointerCancel(event));
     this.canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
+    this.selectionLabel = el('span', { class: 'px-selection-label', text: 'Sin selección' });
+    this.copySelBtn = this.selectionButton('Copiar', () => this.copySelection());
+    this.cutSelBtn = this.selectionButton('Cortar', () => this.cutSelection());
+    this.pasteSelBtn = this.selectionButton('Pegar', () => this.pasteClipboard());
+    this.deleteSelBtn = this.selectionButton('Borrar', () => this.deleteSelection());
+    this.deselectBtn = this.selectionButton('Deseleccionar', () => this.deselect());
+    const selectionBar = el(
+      'div',
+      { class: 'px-select-bar', attrs: { role: 'group', 'aria-label': 'Selección y portapapeles' } },
+      this.selectionLabel,
+      el(
+        'div',
+        { class: 'px-select-actions' },
+        this.copySelBtn,
+        this.cutSelBtn,
+        this.pasteSelBtn,
+        this.deleteSelBtn,
+        this.deselectBtn,
+      ),
+    );
+
     this.toolHintEl = el('p', { class: 'ed-hint px-tool-hint' });
 
     return el(
       'section',
       { class: 'ed-panel px-canvas-panel' },
       toolsRow,
+      selectionBar,
       el(
         'div',
         { class: 'px-options' },
@@ -557,6 +709,26 @@ export class PixelEditorView {
       (this.canvasScroll = el('div', { class: 'px-canvas-scroll' }, this.canvas)),
       this.toolHintEl,
     );
+  }
+
+  private selectionButton(text: string, onClick: () => void): HTMLButtonElement {
+    const button = el('button', {
+      class: 'btn btn-small px-select-btn',
+      text,
+      attrs: { type: 'button' },
+    });
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
+  private layerButton(text: string, label: string, onClick: () => void): HTMLButtonElement {
+    const button = el('button', {
+      class: 'btn btn-small px-layer-btn',
+      text,
+      attrs: { type: 'button', 'aria-label': label, title: label },
+    });
+    button.addEventListener('click', onClick);
+    return button;
   }
 
   private buildSidePanel(): HTMLElement {
@@ -617,9 +789,43 @@ export class PixelEditorView {
       attrs: { role: 'status', 'aria-live': 'polite', 'data-role': 'px-status', hidden: '' },
     });
 
+    this.layerListEl = el('div', {
+      class: 'px-layer-list',
+      attrs: { role: 'group', 'aria-label': 'Capas del lienzo' },
+    });
+    this.layerAddBtn = this.layerButton('＋ Capa', 'Añadir capa vacía encima de la activa', () => this.addLayerAction());
+    this.layerDuplicateBtn = this.layerButton('Duplicar', 'Duplicar la capa activa', () => this.duplicateLayerAction());
+    this.layerUpBtn = this.layerButton('↑', 'Subir la capa activa', () => this.moveLayerAction(1));
+    this.layerDownBtn = this.layerButton('↓', 'Bajar la capa activa', () => this.moveLayerAction(-1));
+    this.layerDeleteBtn = this.layerButton('Eliminar', 'Eliminar la capa activa', () => this.deleteLayerAction());
+
     return el(
       'aside',
       { class: 'ed-panel px-side' },
+      el(
+        'section',
+        { class: 'px-layers' },
+        el(
+          'div',
+          { class: 'px-layers-head' },
+          el('span', { class: 'ed-label', text: 'Capas' }),
+          el(
+            'div',
+            { class: 'px-layer-actions' },
+            this.layerAddBtn,
+            this.layerDuplicateBtn,
+            this.layerUpBtn,
+            this.layerDownBtn,
+            this.layerDeleteBtn,
+          ),
+        ),
+        this.layerListEl,
+        el('p', {
+          class: 'ed-hint',
+          text: 'Toca una capa para pintar en ella. Al guardar o exportar se combinan las capas visibles.',
+        }),
+      ),
+      el('hr', { class: 'ed-sep' }),
       el(
         'div',
         { class: 'px-color-row' },
@@ -659,6 +865,20 @@ export class PixelEditorView {
     return window.confirm('Hay cambios sin guardar en el lienzo. ¿Descartarlos?');
   }
 
+  private installDocument(doc: PixelDocument, zoom: number): void {
+    this.doc = doc;
+    this.zoom = zoom;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.stroke = null;
+    this.pan = null;
+    this.selectDrag = null;
+    this.selection = null;
+    const composite = compositeDocument(doc);
+    this.savedData = composite.data.slice();
+    this.dirty = false;
+  }
+
   private openPreset(kind: NewPreset, confirmDirty: boolean): void {
     if (confirmDirty && !this.confirmDiscardChanges()) {
       this.syncSourceSelect();
@@ -666,15 +886,8 @@ export class PixelEditorView {
     }
     this.loadToken++;
     const preset = PRESETS[kind];
-    const buffer = createPixelBuffer(preset.width, preset.height);
-    this.buffer = buffer;
-    this.zoom = defaultZoomFor(preset.width, preset.height);
-    this.undoStack = [];
-    this.redoStack = [];
-    this.stroke = null;
-    this.pan = null;
-    this.savedData = buffer.data.slice();
-    this.dirty = false;
+    const doc = createPixelDocument(preset.width, preset.height);
+    this.installDocument(doc, defaultZoomFor(preset.width, preset.height));
     this.editingId = null;
     this.editingImported = false;
     this.editingBuiltin = false;
@@ -685,13 +898,137 @@ export class PixelEditorView {
     this.tagsInput.value = '';
     this.descriptionInput.value = '';
     this.setStatus('', null);
-    this.palette = this.buildPalette(buffer);
+    this.palette = this.buildPalette(compositeDocument(doc));
     this.renderPalette();
     this.updateModeUi();
     this.refreshSourceOptions(this.sourceValue);
     this.renderAll();
     this.emitState();
     if (confirmDirty) this.options.onLog?.(`Lienzo nuevo: ${preset.label}.`, 'info');
+  }
+
+  private async importPngFile(file: File): Promise<void> {
+    let bytes: Uint8Array<ArrayBuffer>;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch {
+      this.setStatus('No se pudo leer el archivo PNG.', 'error');
+      return;
+    }
+    const inspection = inspectResourceFile(bytes, file.name);
+    if (!inspection.ok) {
+      this.setStatus(inspection.error, 'error');
+      return;
+    }
+    if (inspection.info.format !== 'png') {
+      this.setStatus('Solo se pueden importar archivos PNG.', 'error');
+      return;
+    }
+    const dimensions = inspection.info.dimensions;
+    if (dimensions && (dimensions.width > MAX_EDITOR_SIDE || dimensions.height > MAX_EDITOR_SIDE)) {
+      this.setStatus(
+        `La imagen mide ${dimensions.width}×${dimensions.height} px y supera el máximo del editor (${MAX_EDITOR_SIDE}×${MAX_EDITOR_SIDE} px).`,
+        'error',
+      );
+      return;
+    }
+    if (!this.confirmDiscardChanges()) return;
+
+    const token = ++this.loadToken;
+    let blobUrl: string | null = null;
+    let loaded: LoadedImage | null = null;
+    try {
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      blobUrl = URL.createObjectURL(new Blob([copy], { type: 'image/png' }));
+      loaded = await loadImageRgba(blobUrl);
+    } catch {
+      loaded = null;
+    } finally {
+      if (blobUrl) {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {
+          // La URL temporal ya no es valida.
+        }
+      }
+    }
+    if (token !== this.loadToken) return;
+    if (
+      !loaded ||
+      loaded.data === null ||
+      loaded.width > MAX_EDITOR_SIDE ||
+      loaded.height > MAX_EDITOR_SIDE
+    ) {
+      this.setStatus('No se pudo leer el PNG seleccionado.', 'error');
+      return;
+    }
+
+    const data = new Uint8Array(loaded.data.length);
+    data.set(loaded.data);
+    const doc = createPixelDocument(loaded.width, loaded.height, {
+      width: loaded.width,
+      height: loaded.height,
+      data,
+    });
+    this.installDocument(doc, defaultZoomFor(loaded.width, loaded.height));
+    this.editingId = null;
+    this.editingImported = false;
+    this.editingBuiltin = false;
+    this.sourceValue = 'file:local';
+    this.sourceName = file.name;
+    this.nameInput.value = inspection.info.displayName;
+    this.categorySelect.value = inspection.info.defaultCategory === 'tileset' ? 'tileset' : 'spritesheet';
+    this.tagsInput.value = '';
+    this.descriptionInput.value = '';
+    this.setStatus('', null);
+    this.palette = this.buildPalette(compositeDocument(doc));
+    this.renderPalette();
+    this.updateModeUi();
+    this.refreshSourceOptions(this.sourceValue);
+    this.renderAll();
+    this.emitState();
+    this.options.onLog?.(
+      `PNG «${file.name}» importado como lienzo nuevo (${loaded.width}×${loaded.height} px).`,
+      'info',
+    );
+  }
+
+  private exportPng(): void {
+    const doc = this.doc;
+    if (!doc) return;
+    try {
+      const composite = compositeDocument(doc);
+      const png = encodePixelBufferPng(composite);
+      const copy = new Uint8Array(png.byteLength);
+      copy.set(png);
+      const url = URL.createObjectURL(new Blob([copy], { type: 'image/png' }));
+      const link = document.createElement('a');
+      const baseName =
+        slugifyResourceName(this.nameInput.value) ||
+        slugifyResourceName(this.sourceName) ||
+        'pixel-art';
+      link.href = url;
+      link.download = `${baseName}.png`;
+      link.style.display = 'none';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // La URL temporal ya no es valida.
+        }
+      }, 1000);
+      const message = `PNG exportado (${composite.width}×${composite.height} px): ${baseName}.png.`;
+      this.setStatus(message, 'ok');
+      this.options.onLog?.(message, 'ok');
+    } catch {
+      const message = 'No se pudo exportar el lienzo a PNG.';
+      this.setStatus(message, 'error');
+      this.options.onLog?.(message, 'error');
+    }
   }
 
   private async openSelectedSource(): Promise<void> {
@@ -760,15 +1097,12 @@ export class PixelEditorView {
 
     const data = new Uint8Array(loaded.data.length);
     data.set(loaded.data);
-    const buffer: PixelBuffer = { width: loaded.width, height: loaded.height, data };
-    this.buffer = buffer;
-    this.zoom = defaultZoomFor(buffer.width, buffer.height);
-    this.undoStack = [];
-    this.redoStack = [];
-    this.stroke = null;
-    this.pan = null;
-    this.savedData = buffer.data.slice();
-    this.dirty = false;
+    const doc = createPixelDocument(loaded.width, loaded.height, {
+      width: loaded.width,
+      height: loaded.height,
+      data,
+    });
+    this.installDocument(doc, defaultZoomFor(loaded.width, loaded.height));
     this.sourceValue = `item:${item.id}`;
 
     // Cualquier PNG de la biblioteca se edita en su mismo recurso: los importados
@@ -783,7 +1117,7 @@ export class PixelEditorView {
     this.descriptionInput.value = item.description;
 
     this.setStatus('', null);
-    this.palette = this.buildPalette(buffer);
+    this.palette = this.buildPalette(compositeDocument(doc));
     this.renderPalette();
     this.updateModeUi();
     this.refreshSourceOptions(this.sourceValue);
@@ -803,6 +1137,9 @@ export class PixelEditorView {
     const service = this.options.getService();
     const items = service?.items.filter((item) => item.format === 'png') ?? [];
     const definitions: { readonly value: string; readonly label: string }[] = [
+      ...(this.sourceValue === 'file:local'
+        ? [{ value: 'file:local', label: `${this.sourceName} · archivo local` }]
+        : []),
       { value: 'new:tileset', label: PRESETS.tileset.label },
       { value: 'new:spritesheet', label: PRESETS.spritesheet.label },
       ...items.map((item) => ({
@@ -899,10 +1236,11 @@ export class PixelEditorView {
   private renderAll(): void {
     this.drawCanvas();
     this.renderControls();
+    this.renderLayers();
   }
 
   private renderControls(): void {
-    const buffer = this.buffer;
+    const doc = this.doc;
     this.canvas.dataset.tool = this.tool;
     if (this.dirty) {
       this.dirtyEl.textContent = 'Cambios sin guardar';
@@ -929,12 +1267,39 @@ export class PixelEditorView {
     this.brushSelect.value = String(this.brushSize);
     this.zoomLabel.textContent = `${this.zoom}×`;
     const minZoom = MIN_ZOOM;
-    const maxZoom = buffer ? maxZoomFor(buffer.width, buffer.height) : MIN_ZOOM;
-    this.zoomOutBtn.disabled = !buffer || this.zoom <= minZoom;
-    this.zoomInBtn.disabled = !buffer || this.zoom >= maxZoom;
+    const maxZoom = doc ? maxZoomFor(doc.width, doc.height) : MIN_ZOOM;
+    this.zoomOutBtn.disabled = !doc || this.zoom <= minZoom;
+    this.zoomInBtn.disabled = !doc || this.zoom >= maxZoom;
+    this.exportBtn.disabled = !doc;
 
     this.undoBtn.disabled = this.undoStack.length === 0;
     this.redoBtn.disabled = this.redoStack.length === 0;
+
+    const selection = this.selection;
+    this.selectionLabel.textContent = selection
+      ? `Selección ${selection.width}×${selection.height} en (${selection.x}, ${selection.y})`
+      : 'Sin selección';
+    const hasSelection = selection !== null && doc !== null;
+    this.copySelBtn.disabled = !hasSelection;
+    this.cutSelBtn.disabled = !hasSelection;
+    this.deleteSelBtn.disabled = !hasSelection;
+    this.deselectBtn.disabled = !hasSelection;
+    this.pasteSelBtn.disabled = !doc || !this.clipboard;
+
+    if (doc) {
+      const layerCount = doc.layers.length;
+      this.layerAddBtn.disabled = layerCount >= MAX_LAYERS;
+      this.layerDuplicateBtn.disabled = layerCount >= MAX_LAYERS;
+      this.layerUpBtn.disabled = doc.activeIndex >= layerCount - 1;
+      this.layerDownBtn.disabled = doc.activeIndex <= 0;
+      this.layerDeleteBtn.disabled = layerCount <= 1;
+    } else {
+      this.layerAddBtn.disabled = true;
+      this.layerDuplicateBtn.disabled = true;
+      this.layerUpBtn.disabled = true;
+      this.layerDownBtn.disabled = true;
+      this.layerDeleteBtn.disabled = true;
+    }
 
     this.gridBtn.classList.toggle('is-active', this.grid);
     this.gridBtn.setAttribute('aria-pressed', String(this.grid));
@@ -952,16 +1317,95 @@ export class PixelEditorView {
     }
   }
 
+  private renderLayers(): void {
+    const doc = this.doc;
+    if (!doc) {
+      this.layerListEl.replaceChildren();
+      return;
+    }
+    const rows: HTMLElement[] = [];
+    for (let index = doc.layers.length - 1; index >= 0; index--) {
+      const layer = doc.layers[index];
+      if (!layer) continue;
+      const active = index === doc.activeIndex;
+      const visibility = el('button', {
+        class: `px-layer-vis${layer.visible ? '' : ' is-off'}`,
+        text: layer.visible ? '👁' : '🚫',
+        attrs: {
+          type: 'button',
+          'aria-label': layer.visible ? `Ocultar ${layer.name}` : `Mostrar ${layer.name}`,
+          'aria-pressed': String(layer.visible),
+          title: layer.visible ? 'Visible (tocar para ocultar)' : 'Oculta (tocar para mostrar)',
+        },
+      });
+      visibility.addEventListener('click', () => this.toggleLayerVisibilityAction(index));
+      const name = el('button', {
+        class: 'px-layer-name',
+        text: layer.name,
+        attrs: {
+          type: 'button',
+          'aria-pressed': String(active),
+          ...(active ? { 'aria-current': 'true' } : {}),
+        },
+      });
+      name.addEventListener('click', () => this.selectLayerAction(index));
+      rows.push(
+        el(
+          'div',
+          { class: `px-layer-row${active ? ' is-active' : ''}`, attrs: { 'data-layer-index': String(index) } },
+          visibility,
+          name,
+        ),
+      );
+    }
+    this.layerListEl.replaceChildren(...rows);
+  }
+
+  /** Rectangulo de seleccion que se dibuja (durante el arrastre puede moverse). */
+  private displaySelection(): PixelRect | null {
+    const doc = this.doc;
+    const drag = this.selectDrag;
+    if (!doc) return null;
+    if (drag && drag.mode === 'move' && drag.moveData) {
+      const movedX = clamp(
+        drag.originX + drag.currentX - drag.startX,
+        0,
+        Math.max(0, doc.width - drag.moveData.width),
+      );
+      const movedY = clamp(
+        drag.originY + drag.currentY - drag.startY,
+        0,
+        Math.max(0, doc.height - drag.moveData.height),
+      );
+      return { x: movedX, y: movedY, width: drag.moveData.width, height: drag.moveData.height };
+    }
+    return this.selection;
+  }
+
   private drawCanvas(): void {
-    const buffer = this.buffer;
+    const doc = this.doc;
     const canvas = this.canvas;
-    if (!buffer) {
+    if (!doc) {
       canvas.width = 1;
       canvas.height = 1;
       return;
     }
-    const pixelWidth = buffer.width * this.zoom;
-    const pixelHeight = buffer.height * this.zoom;
+    const display = compositeDocument(doc);
+    const drag = this.selectDrag;
+    if (drag && drag.mode === 'move' && drag.moveData) {
+      const preview = this.displaySelection();
+      if (preview) {
+        clearRect(display, {
+          x: drag.originX,
+          y: drag.originY,
+          width: drag.moveData.width,
+          height: drag.moveData.height,
+        });
+        blitBuffer(display, drag.moveData, preview.x, preview.y);
+      }
+    }
+    const pixelWidth = doc.width * this.zoom;
+    const pixelHeight = doc.height * this.zoom;
     if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
       canvas.width = pixelWidth;
       canvas.height = pixelHeight;
@@ -975,15 +1419,15 @@ export class PixelEditorView {
     context.fillRect(0, 0, pixelWidth, pixelHeight);
 
     if (!this.sourceCanvas) this.sourceCanvas = document.createElement('canvas');
-    if (this.sourceCanvas.width !== buffer.width || this.sourceCanvas.height !== buffer.height) {
-      this.sourceCanvas.width = buffer.width;
-      this.sourceCanvas.height = buffer.height;
+    if (this.sourceCanvas.width !== doc.width || this.sourceCanvas.height !== doc.height) {
+      this.sourceCanvas.width = doc.width;
+      this.sourceCanvas.height = doc.height;
     }
     const sourceContext = this.sourceCanvas.getContext('2d');
     if (sourceContext) {
-      const clamped = new Uint8ClampedArray(buffer.width * buffer.height * 4);
-      clamped.set(buffer.data);
-      sourceContext.putImageData(new ImageData(clamped, buffer.width, buffer.height), 0, 0);
+      const clamped = new Uint8ClampedArray(doc.width * doc.height * 4);
+      clamped.set(display.data);
+      sourceContext.putImageData(new ImageData(clamped, doc.width, doc.height), 0, 0);
       context.drawImage(this.sourceCanvas, 0, 0, pixelWidth, pixelHeight);
     }
 
@@ -991,12 +1435,12 @@ export class PixelEditorView {
       context.strokeStyle = 'rgba(11, 16, 22, 0.24)';
       context.lineWidth = 1;
       context.beginPath();
-      for (let x = 1; x < buffer.width; x++) {
+      for (let x = 1; x < doc.width; x++) {
         const px = x * this.zoom + 0.5;
         context.moveTo(px, 0);
         context.lineTo(px, pixelHeight);
       }
-      for (let y = 1; y < buffer.height; y++) {
+      for (let y = 1; y < doc.height; y++) {
         const py = y * this.zoom + 0.5;
         context.moveTo(0, py);
         context.lineTo(pixelWidth, py);
@@ -1021,6 +1465,23 @@ export class PixelEditorView {
         context.lineTo(pixelWidth, centerY);
       }
       context.stroke();
+      context.restore();
+    }
+
+    const selection = this.displaySelection();
+    if (selection) {
+      const sx = selection.x * this.zoom;
+      const sy = selection.y * this.zoom;
+      const sw = selection.width * this.zoom;
+      const sh = selection.height * this.zoom;
+      context.save();
+      context.lineWidth = 2;
+      context.strokeStyle = 'rgba(7, 11, 16, 0.9)';
+      context.setLineDash([6, 4]);
+      context.strokeRect(sx + 1, sy + 1, Math.max(1, sw - 2), Math.max(1, sh - 2));
+      context.lineDashOffset = 5;
+      context.strokeStyle = '#ffffff';
+      context.strokeRect(sx + 1, sy + 1, Math.max(1, sw - 2), Math.max(1, sh - 2));
       context.restore();
     }
   }
@@ -1065,9 +1526,9 @@ export class PixelEditorView {
   }
 
   private setZoom(next: number): void {
-    const buffer = this.buffer;
-    if (!buffer) return;
-    const maxZoom = maxZoomFor(buffer.width, buffer.height);
+    const doc = this.doc;
+    if (!doc) return;
+    const maxZoom = maxZoomFor(doc.width, doc.height);
     const zoom = clamp(Math.round(next), MIN_ZOOM, maxZoom);
     if (zoom === this.zoom) return;
     const scroller = this.canvasScroll;
@@ -1085,26 +1546,27 @@ export class PixelEditorView {
   }
 
   private eventCell(event: PointerEvent, clampToBounds: boolean): { readonly x: number; readonly y: number } | null {
-    const buffer = this.buffer;
-    if (!buffer) return null;
+    const doc = this.doc;
+    if (!doc) return null;
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
-    let x = Math.floor(((event.clientX - rect.left) / rect.width) * buffer.width);
-    let y = Math.floor(((event.clientY - rect.top) / rect.height) * buffer.height);
+    let x = Math.floor(((event.clientX - rect.left) / rect.width) * doc.width);
+    let y = Math.floor(((event.clientY - rect.top) / rect.height) * doc.height);
     if (clampToBounds) {
-      x = clamp(x, 0, buffer.width - 1);
-      y = clamp(y, 0, buffer.height - 1);
+      x = clamp(x, 0, doc.width - 1);
+      y = clamp(y, 0, doc.height - 1);
     }
     return { x, y };
   }
 
   private handlePointerDown(event: PointerEvent): void {
-    const buffer = this.buffer;
-    if (!buffer || this.stroke || this.pan || this.saving) return;
+    const doc = this.doc;
+    const active = this.activeBuffer();
+    if (!doc || !active || this.stroke || this.pan || this.selectDrag || this.saving) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     const cell = this.eventCell(event, false);
     if (!cell) return;
-    if (cell.x < 0 || cell.y < 0 || cell.x >= buffer.width || cell.y >= buffer.height) return;
+    if (cell.x < 0 || cell.y < 0 || cell.x >= doc.width || cell.y >= doc.height) return;
     event.preventDefault();
 
     if (this.tool === 'pan') {
@@ -1117,11 +1579,54 @@ export class PixelEditorView {
       this.renderControls();
       return;
     }
+
+    if (this.tool === 'select') {
+      try {
+        this.canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // Algunos navegadores antiguos no admiten captura de puntero.
+      }
+      const previousSelection = this.selection;
+      if (previousSelection && rectContains(previousSelection, cell.x, cell.y)) {
+        const moveData = cropBuffer(active, previousSelection);
+        if (!moveData) return;
+        this.selectDrag = {
+          pointerId: event.pointerId,
+          mode: 'move',
+          startX: cell.x,
+          startY: cell.y,
+          currentX: cell.x,
+          currentY: cell.y,
+          previousSelection,
+          moveData,
+          originX: previousSelection.x,
+          originY: previousSelection.y,
+        };
+      } else {
+        this.selectDrag = {
+          pointerId: event.pointerId,
+          mode: 'marquee',
+          startX: cell.x,
+          startY: cell.y,
+          currentX: cell.x,
+          currentY: cell.y,
+          previousSelection,
+          moveData: null,
+          originX: cell.x,
+          originY: cell.y,
+        };
+        this.selection = normalizeCellRect(cell.x, cell.y, cell.x, cell.y, doc.width, doc.height);
+      }
+      this.drawCanvas();
+      this.renderControls();
+      return;
+    }
+
     if (this.tool === 'fill') {
-      const snapshot = buffer.data.slice();
-      if (floodFill(buffer, cell.x, cell.y, this.color)) {
+      const snapshot = snapshotDocument(doc);
+      if (floodFill(active, cell.x, cell.y, this.color)) {
         this.pushUndo(snapshot);
-        this.dirty = true;
+        this.refreshDirtyFromData();
         this.drawCanvas();
         this.renderControls();
         this.emitState();
@@ -1129,7 +1634,8 @@ export class PixelEditorView {
       return;
     }
     if (this.tool === 'eyedropper') {
-      const picked = getPixel(buffer, cell.x, cell.y);
+      const composite = compositeDocument(doc);
+      const picked = getPixel(composite, cell.x, cell.y);
       if (!picked) return;
       if (picked.a === 0) {
         this.setStatus('Esa casilla es transparente; elige un píxel con color.', null);
@@ -1149,7 +1655,8 @@ export class PixelEditorView {
     } catch {
       // Algunos navegadores antiguos no admiten captura de puntero.
     }
-    const snapshot = buffer.data.slice();
+    const snapshot = snapshotDocument(doc);
+    const layerDataBefore = active.data.slice();
     const stroke: StrokeState = {
       pointerId: event.pointerId,
       tool,
@@ -1158,6 +1665,7 @@ export class PixelEditorView {
       lastX: cell.x,
       lastY: cell.y,
       snapshot,
+      layerDataBefore,
       historyPushed: false,
     };
     this.stroke = stroke;
@@ -1167,8 +1675,8 @@ export class PixelEditorView {
       return;
     }
     const color = tool === 'pencil' ? this.color : TRANSPARENT;
-    drawBrushPoint(buffer, cell.x, cell.y, color, this.brushSize, this.mirrorOptions());
-    if (!bytesEqual(snapshot, buffer.data)) {
+    drawBrushPoint(active, cell.x, cell.y, color, this.brushSize, this.mirrorOptions());
+    if (!bytesEqual(layerDataBefore, active.data)) {
       this.pushUndo(snapshot);
       stroke.historyPushed = true;
       this.dirty = true;
@@ -1187,9 +1695,19 @@ export class PixelEditorView {
       pan.lastY = event.clientY;
       return;
     }
+    const drag = this.selectDrag;
+    if (drag && event.pointerId === drag.pointerId) {
+      const cell = this.eventCell(event, true);
+      if (!cell) return;
+      event.preventDefault();
+      this.updateSelectDrag(drag, cell.x, cell.y);
+      this.drawCanvas();
+      this.renderControls();
+      return;
+    }
     const stroke = this.stroke;
-    const buffer = this.buffer;
-    if (!stroke || !buffer || event.pointerId !== stroke.pointerId) return;
+    const active = this.activeBuffer();
+    if (!stroke || !active || event.pointerId !== stroke.pointerId) return;
     const cell = this.eventCell(event, true);
     if (!cell) return;
     event.preventDefault();
@@ -1201,34 +1719,21 @@ export class PixelEditorView {
     }
     if (cell.x === stroke.lastX && cell.y === stroke.lastY) return;
     const color = stroke.tool === 'pencil' ? this.color : TRANSPARENT;
-    if (!stroke.historyPushed) {
-      const before = buffer.data.slice();
-      drawBrushLine(
-        buffer,
-        stroke.lastX,
-        stroke.lastY,
-        cell.x,
-        cell.y,
-        color,
-        this.brushSize,
-        this.mirrorOptions(),
-      );
-      if (!bytesEqual(before, buffer.data)) {
+    drawBrushLine(
+      active,
+      stroke.lastX,
+      stroke.lastY,
+      cell.x,
+      cell.y,
+      color,
+      this.brushSize,
+      this.mirrorOptions(),
+    );
+    if (!bytesEqual(stroke.layerDataBefore, active.data)) {
+      if (!stroke.historyPushed) {
         this.pushUndo(stroke.snapshot);
         stroke.historyPushed = true;
-        this.dirty = true;
       }
-    } else {
-      drawBrushLine(
-        buffer,
-        stroke.lastX,
-        stroke.lastY,
-        cell.x,
-        cell.y,
-        color,
-        this.brushSize,
-        this.mirrorOptions(),
-      );
       this.dirty = true;
     }
     stroke.lastX = cell.x;
@@ -1237,14 +1742,25 @@ export class PixelEditorView {
     this.renderControls();
   }
 
+  private updateSelectDrag(drag: SelectDragState, x: number, y: number): void {
+    const doc = this.doc;
+    if (!doc) return;
+    if (drag.mode === 'marquee') {
+      this.selection = normalizeCellRect(drag.startX, drag.startY, x, y, doc.width, doc.height);
+    } else {
+      drag.currentX = x;
+      drag.currentY = y;
+    }
+  }
+
   private applyShapeStroke(stroke: StrokeState, x: number, y: number): void {
-    const buffer = this.buffer;
-    if (!buffer) return;
-    buffer.data.set(stroke.snapshot);
+    const active = this.activeBuffer();
+    if (!active) return;
+    active.data.set(stroke.layerDataBefore);
     const mirror = this.mirrorOptions();
     if (stroke.tool === 'line') {
       drawBrushLine(
-        buffer,
+        active,
         stroke.startX,
         stroke.startY,
         x,
@@ -1254,16 +1770,18 @@ export class PixelEditorView {
         mirror,
       );
     } else {
-      drawRect(buffer, stroke.startX, stroke.startY, x, y, this.color, false, mirror);
+      drawRect(active, stroke.startX, stroke.startY, x, y, this.color, false, mirror);
     }
     stroke.lastX = x;
     stroke.lastY = y;
-    if (!bytesEqual(stroke.snapshot, buffer.data)) {
+    if (!bytesEqual(stroke.layerDataBefore, active.data)) {
       if (!stroke.historyPushed) {
         this.pushUndo(stroke.snapshot);
         stroke.historyPushed = true;
       }
       this.dirty = true;
+    } else {
+      this.refreshDirtyFromData();
     }
     this.drawCanvas();
     this.renderControls();
@@ -1273,6 +1791,13 @@ export class PixelEditorView {
     const pan = this.pan;
     if (pan && event.pointerId === pan.pointerId) {
       this.finishPan();
+      return;
+    }
+    const drag = this.selectDrag;
+    if (drag && event.pointerId === drag.pointerId) {
+      const cell = this.eventCell(event, true);
+      if (cell) this.updateSelectDrag(drag, cell.x, cell.y);
+      this.finishSelectDrag(false);
       return;
     }
     const stroke = this.stroke;
@@ -1287,9 +1812,64 @@ export class PixelEditorView {
       this.finishPan();
       return;
     }
+    const drag = this.selectDrag;
+    if (drag && event.pointerId === drag.pointerId) {
+      this.finishSelectDrag(true);
+      return;
+    }
     const stroke = this.stroke;
     if (!stroke || event.pointerId !== stroke.pointerId) return;
     this.finishStroke();
+  }
+
+  private finishSelectDrag(cancelled: boolean): void {
+    const drag = this.selectDrag;
+    if (!drag) return;
+    this.selectDrag = null;
+    try {
+      this.canvas.releasePointerCapture(drag.pointerId);
+    } catch {
+      // La captura ya no estaba activa.
+    }
+    const doc = this.doc;
+    if (cancelled) {
+      this.selection = drag.previousSelection;
+      this.drawCanvas();
+      this.renderControls();
+      return;
+    }
+    if (drag.mode === 'move' && drag.moveData && doc) {
+      const dx = drag.currentX - drag.startX;
+      const dy = drag.currentY - drag.startY;
+      if (dx === 0 && dy === 0) {
+        this.selection = drag.previousSelection;
+      } else {
+        const active = this.activeBuffer();
+        if (active) {
+          const newX = clamp(drag.originX + dx, 0, Math.max(0, doc.width - drag.moveData.width));
+          const newY = clamp(drag.originY + dy, 0, Math.max(0, doc.height - drag.moveData.height));
+          const snapshot = snapshotDocument(doc);
+          clearRect(active, {
+            x: drag.originX,
+            y: drag.originY,
+            width: drag.moveData.width,
+            height: drag.moveData.height,
+          });
+          blitBuffer(active, drag.moveData, newX, newY);
+          this.pushUndo(snapshot);
+          this.selection = {
+            x: newX,
+            y: newY,
+            width: drag.moveData.width,
+            height: drag.moveData.height,
+          };
+          this.refreshDirtyFromData();
+        }
+      }
+    }
+    this.drawCanvas();
+    this.renderControls();
+    this.emitState();
   }
 
   private finishPan(): void {
@@ -1317,45 +1897,207 @@ export class PixelEditorView {
     this.emitState();
   }
 
-  private pushUndo(snapshot: Uint8Array): void {
-    this.undoStack.push(snapshot);
-    if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
-    this.redoStack = [];
-  }
-
   private undo(): void {
-    const buffer = this.buffer;
-    if (!buffer) return;
+    const doc = this.doc;
+    if (!doc) return;
     const previous = this.undoStack.pop();
     if (!previous) return;
-    this.redoStack.push(buffer.data.slice());
-    buffer.data.set(previous);
-    this.refreshDirtyFromData();
-    this.drawCanvas();
-    this.renderControls();
-    this.emitState();
+    this.redoStack.push(this.archiveSnapshot(snapshotDocument(doc)));
+    restoreDocument(doc, previous.snapshot);
+    this.afterHistoryChange();
   }
 
   private redo(): void {
-    const buffer = this.buffer;
-    if (!buffer) return;
+    const doc = this.doc;
+    if (!doc) return;
     const next = this.redoStack.pop();
     if (!next) return;
-    this.undoStack.push(buffer.data.slice());
-    buffer.data.set(next);
+    this.undoStack.push(this.archiveSnapshot(snapshotDocument(doc)));
+    restoreDocument(doc, next.snapshot);
+    this.afterHistoryChange();
+  }
+
+  private afterHistoryChange(): void {
+    const doc = this.doc;
+    if (doc && this.selection) {
+      this.selection = clampRect(this.selection, doc.width, doc.height);
+    }
     this.refreshDirtyFromData();
-    this.drawCanvas();
-    this.renderControls();
+    this.renderAll();
     this.emitState();
   }
 
   private refreshDirtyFromData(): void {
-    const buffer = this.buffer;
-    if (!buffer) {
+    const doc = this.doc;
+    if (!doc) {
       this.dirty = false;
       return;
     }
-    this.dirty = this.savedData ? !bytesEqual(this.savedData, buffer.data) : true;
+    if (!this.savedData) {
+      this.dirty = true;
+      return;
+    }
+    this.dirty = !bytesEqual(this.savedData, compositeDocument(doc).data);
+  }
+
+  // -------------------------------------------------------------------------
+  // Seleccion y capas
+  // -------------------------------------------------------------------------
+
+  private copySelection(): boolean {
+    const active = this.activeBuffer();
+    const selection = this.selection;
+    if (!active || !selection) return false;
+    const cropped = cropBuffer(active, selection);
+    if (!cropped) return false;
+    this.clipboard = cropped;
+    this.setStatus(`Selección copiada (${cropped.width}×${cropped.height} px).`, 'ok');
+    this.renderControls();
+    this.emitState();
+    return true;
+  }
+
+  private cutSelection(): void {
+    const doc = this.doc;
+    const active = this.activeBuffer();
+    const selection = this.selection;
+    if (!doc || !active || !selection) return;
+    const cropped = cropBuffer(active, selection);
+    if (!cropped) return;
+    this.clipboard = cropped;
+    const snapshot = snapshotDocument(doc);
+    if (clearRect(active, selection)) {
+      this.pushUndo(snapshot);
+      this.refreshDirtyFromData();
+    }
+    this.setStatus(`Selección cortada (${cropped.width}×${cropped.height} px).`, 'ok');
+    this.drawCanvas();
+    this.renderControls();
+    this.emitState();
+  }
+
+  private pasteClipboard(): void {
+    const doc = this.doc;
+    const active = this.activeBuffer();
+    const clipboard = this.clipboard;
+    if (!doc || !active || !clipboard) return;
+    const destX = this.selection
+      ? this.selection.x
+      : Math.floor(Math.max(0, doc.width - clipboard.width) / 2);
+    const destY = this.selection
+      ? this.selection.y
+      : Math.floor(Math.max(0, doc.height - clipboard.height) / 2);
+    const snapshot = snapshotDocument(doc);
+    if (!blitBuffer(active, clipboard, destX, destY)) {
+      this.setStatus('La selección pegada queda fuera del lienzo.', 'error');
+      return;
+    }
+    this.pushUndo(snapshot);
+    this.selection = clampRect(
+      { x: destX, y: destY, width: clipboard.width, height: clipboard.height },
+      doc.width,
+      doc.height,
+    );
+    this.refreshDirtyFromData();
+    this.setStatus(`Selección pegada en (${destX}, ${destY}).`, 'ok');
+    this.drawCanvas();
+    this.renderControls();
+    this.emitState();
+  }
+
+  private deleteSelection(): void {
+    const doc = this.doc;
+    const active = this.activeBuffer();
+    const selection = this.selection;
+    if (!doc || !active || !selection) return;
+    const snapshot = snapshotDocument(doc);
+    if (clearRect(active, selection)) {
+      this.pushUndo(snapshot);
+      this.refreshDirtyFromData();
+    }
+    this.setStatus('Selección borrada.', null);
+    this.drawCanvas();
+    this.renderControls();
+    this.emitState();
+  }
+
+  private deselect(): void {
+    if (!this.selection) return;
+    this.selection = null;
+    this.drawCanvas();
+    this.renderControls();
+    this.emitState();
+  }
+
+  private selectLayerAction(index: number): void {
+    const doc = this.doc;
+    if (!doc || !setActiveLayer(doc, index)) return;
+    this.drawCanvas();
+    this.renderControls();
+    this.renderLayers();
+    this.emitState();
+  }
+
+  private toggleLayerVisibilityAction(index: number): void {
+    const doc = this.doc;
+    if (!doc) return;
+    const snapshot = snapshotDocument(doc);
+    if (!toggleLayerVisibility(doc, index)) return;
+    this.pushUndo(snapshot);
+    this.refreshDirtyFromData();
+    this.renderAll();
+    this.emitState();
+  }
+
+  private addLayerAction(): void {
+    const doc = this.doc;
+    if (!doc) return;
+    const snapshot = snapshotDocument(doc);
+    if (!addLayer(doc)) {
+      this.setStatus(`Máximo de ${MAX_LAYERS} capas alcanzado.`, 'error');
+      return;
+    }
+    this.pushUndo(snapshot);
+    this.refreshDirtyFromData();
+    this.renderAll();
+    this.emitState();
+  }
+
+  private duplicateLayerAction(): void {
+    const doc = this.doc;
+    if (!doc) return;
+    const snapshot = snapshotDocument(doc);
+    if (!duplicateActiveLayer(doc)) {
+      this.setStatus(`Máximo de ${MAX_LAYERS} capas alcanzado.`, 'error');
+      return;
+    }
+    this.pushUndo(snapshot);
+    this.refreshDirtyFromData();
+    this.renderAll();
+    this.emitState();
+  }
+
+  private moveLayerAction(delta: -1 | 1): void {
+    const doc = this.doc;
+    if (!doc) return;
+    const snapshot = snapshotDocument(doc);
+    if (!moveActiveLayer(doc, delta)) return;
+    this.pushUndo(snapshot);
+    this.refreshDirtyFromData();
+    this.renderAll();
+    this.emitState();
+  }
+
+  private deleteLayerAction(): void {
+    const doc = this.doc;
+    if (!doc) return;
+    const snapshot = snapshotDocument(doc);
+    if (!deleteActiveLayer(doc)) return;
+    this.pushUndo(snapshot);
+    if (this.selection) this.selection = clampRect(this.selection, doc.width, doc.height);
+    this.refreshDirtyFromData();
+    this.renderAll();
+    this.emitState();
   }
 
   // -------------------------------------------------------------------------
@@ -1363,15 +2105,17 @@ export class PixelEditorView {
   // -------------------------------------------------------------------------
 
   private async save(): Promise<void> {
-    const buffer = this.buffer;
+    const doc = this.doc;
     const service = this.options.getService();
-    if (!buffer) return;
+    if (!doc) return;
     if (this.saving) return;
     if (!service) {
       this.setStatus('La biblioteca todavía no está lista.', 'error');
       return;
     }
 
+    // Guardar aplana las capas visibles en un PNG RGBA.
+    const buffer = compositeDocument(doc);
     const wasEditingImported = this.editingImported;
     const wasEditingBuiltin = this.editingBuiltin;
     const editingExisting = wasEditingImported || wasEditingBuiltin;
@@ -1419,7 +2163,7 @@ export class PixelEditorView {
         return;
       }
 
-      this.handleSaved(outcome.item, !editingExisting, buffer, savedBytes);
+      this.handleSaved(outcome.item, !editingExisting, doc, savedBytes);
     } catch {
       const message = 'No se pudo guardar el recurso de pixel art en la biblioteca.';
       this.setStatus(message, 'error');
@@ -1454,17 +2198,17 @@ export class PixelEditorView {
   private handleSaved(
     item: LibraryItem,
     isNew: boolean,
-    targetBuffer: PixelBuffer,
+    targetDoc: PixelDocument,
     savedBytes: Uint8Array,
   ): void {
-    if (this.buffer === targetBuffer) {
+    if (this.doc === targetDoc) {
       this.editingId = item.id;
       this.editingImported = item.origin === 'imported';
       this.editingBuiltin = item.origin === 'builtin';
       this.sourceValue = `item:${item.id}`;
       this.sourceName = item.name;
       this.savedData = savedBytes;
-      this.dirty = !bytesEqual(savedBytes, targetBuffer.data);
+      this.dirty = !bytesEqual(savedBytes, compositeDocument(targetDoc).data);
       this.nameInput.value = item.name;
       this.categorySelect.value = item.category;
       this.tagsInput.value = item.tags.join(', ');

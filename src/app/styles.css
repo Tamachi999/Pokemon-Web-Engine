@@ -2335,6 +2335,120 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
   min-height: 38px;
 }
 
+.px-file-input {
+  display: none;
+}
+
+.px-select-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #0b121b;
+}
+
+.px-selection-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.px-select-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.px-select-btn,
+.px-layer-btn {
+  min-height: 34px;
+  padding: 5px 9px;
+  font-size: 0.74rem;
+}
+
+.px-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.px-layers-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.px-layer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.px-layer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 190px;
+  overflow: auto;
+}
+
+.px-layer-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #1d2a3b;
+  border-radius: 9px;
+  background: #0b121b;
+  padding: 3px;
+}
+
+.px-layer-row.is-active {
+  border-color: #4c8dff;
+  background: rgba(76, 141, 255, 0.14);
+}
+
+.px-layer-vis {
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #0f1722;
+  color: var(--text);
+  min-height: 34px;
+  cursor: pointer;
+  padding: 0;
+  font-size: 0.85rem;
+  touch-action: manipulation;
+}
+
+.px-layer-vis.is-off {
+  opacity: 0.55;
+}
+
+.px-layer-name {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 6px 4px;
+  cursor: pointer;
+  min-height: 34px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
 .px-options {
   display: flex;
   align-items: center;
@@ -2401,6 +2515,10 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
 
 .px-canvas[data-tool='pan'] {
   cursor: grab;
+}
+
+.px-canvas[data-tool='select'] {
+  cursor: cell;
 }
 
 .px-tool-hint {

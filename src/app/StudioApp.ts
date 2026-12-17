@@ -939,6 +939,8 @@ export class StudioApp {
           this.infoRow('Herramienta', context.toolLabel),
           this.infoRow('Color', context.colorHex),
           this.infoRow('Pincel', `${context.brushSize} px`),
+          this.infoRow('Capas', `${context.activeLayer} · ${context.layerCount} en total`),
+          this.infoRow('Selección', context.selection ?? 'Ninguna'),
           this.infoRow('Zoom', `${context.zoom}×`),
           this.infoRow('Cuadrícula', context.grid ? 'Sí' : 'No'),
           this.infoRow('Simetría', symmetry),
@@ -947,7 +949,7 @@ export class StudioApp {
           this.infoRow('Guardado', context.dirty ? 'Cambios sin guardar' : 'Al día'),
           el('p', {
             class: 'ws-hint',
-            text: 'Dibuja en el lienzo y pulsa Guardar para crear o actualizar el recurso PNG en la biblioteca; después puedes aplicarlo al proyecto desde Biblioteca.',
+            text: 'Dibuja en el lienzo (con capas y selección) y pulsa Guardar para crear o actualizar el recurso PNG en la biblioteca; también puedes exportar el PNG o importar un archivo como lienzo nuevo.',
           }),
         );
       }

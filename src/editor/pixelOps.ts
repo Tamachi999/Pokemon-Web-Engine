@@ -21,6 +21,14 @@ export interface MirrorOptions {
   readonly mirrorY?: boolean;
 }
 
+/** Rectangulo en casillas (x, y) con tamano width x height. */
+export interface PixelRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export const TRANSPARENT: Rgba = Object.freeze({ r: 0, g: 0, b: 0, a: 0 });
 export const MAX_BRUSH_SIZE = 4;
 
@@ -349,4 +357,112 @@ export function colorToHex(color: Rgba): string {
 export function colorToCss(color: Rgba): string {
   if (color.a === 255) return colorToHex(color);
   return `rgba(${color.r}, ${color.g}, ${color.b}, ${Math.round((color.a / 255) * 1000) / 1000})`;
+}
+
+
+// -------------------------------------------------------------------------
+// Seleccion y portapapeles
+// -------------------------------------------------------------------------
+
+/** Normaliza dos casillas inclusivas (arrastre) a un rectangulo dentro del lienzo. */
+export function normalizeCellRect(
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+  canvasWidth: number,
+  canvasHeight: number,
+): PixelRect | null {
+  if (canvasWidth <= 0 || canvasHeight <= 0) return null;
+  const left = clamp(Math.min(startX, endX), 0, canvasWidth - 1);
+  const right = clamp(Math.max(startX, endX), 0, canvasWidth - 1);
+  const top = clamp(Math.min(startY, endY), 0, canvasHeight - 1);
+  const bottom = clamp(Math.max(startY, endY), 0, canvasHeight - 1);
+  return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+}
+
+/** Recorta un rectangulo a los limites del lienzo; null si no queda interseccion. */
+export function clampRect(rect: PixelRect, canvasWidth: number, canvasHeight: number): PixelRect | null {
+  const left = Math.max(0, rect.x);
+  const top = Math.max(0, rect.y);
+  const right = Math.min(canvasWidth, rect.x + rect.width);
+  const bottom = Math.min(canvasHeight, rect.y + rect.height);
+  if (right <= left || bottom <= top) return null;
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+export function rectContains(rect: PixelRect, x: number, y: number): boolean {
+  return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
+}
+
+/** Copia los pixeles de un rectangulo (recortado a limites) a un buffer nuevo. */
+export function cropBuffer(buffer: PixelBuffer, rect: PixelRect): PixelBuffer | null {
+  const clipped = clampRect(rect, buffer.width, buffer.height);
+  if (!clipped) return null;
+  const out = createPixelBuffer(clipped.width, clipped.height);
+  for (let row = 0; row < clipped.height; row++) {
+    const sourceStart = ((clipped.y + row) * buffer.width + clipped.x) * 4;
+    const destStart = row * clipped.width * 4;
+    out.data.set(buffer.data.subarray(sourceStart, sourceStart + clipped.width * 4), destStart);
+  }
+  return out;
+}
+
+/**
+ * Dibuja un buffer sobre otro en (destX, destY), recortando lo que salga.
+ * Con skipTransparent (por defecto true) las casillas transparentes del origen
+ * se ignoran, de modo que pegar o mover una figura no borra lo que hay debajo.
+ */
+export function blitBuffer(
+  dest: PixelBuffer,
+  src: PixelBuffer,
+  destX: number,
+  destY: number,
+  options: { readonly skipTransparent?: boolean } = {},
+): boolean {
+  const x = Math.trunc(destX);
+  const y = Math.trunc(destY);
+  const skipTransparent = options.skipTransparent ?? true;
+  let changed = false;
+  for (let sy = 0; sy < src.height; sy++) {
+    const dy = y + sy;
+    if (dy < 0 || dy >= dest.height) continue;
+    for (let sx = 0; sx < src.width; sx++) {
+      const dx = x + sx;
+      if (dx < 0 || dx >= dest.width) continue;
+      const srcOffset = (sy * src.width + sx) * 4;
+      const alpha = src.data[srcOffset + 3] ?? 0;
+      if (skipTransparent && alpha === 0) continue;
+      const destOffset = (dy * dest.width + dx) * 4;
+      dest.data[destOffset] = src.data[srcOffset] ?? 0;
+      dest.data[destOffset + 1] = src.data[srcOffset + 1] ?? 0;
+      dest.data[destOffset + 2] = src.data[srcOffset + 2] ?? 0;
+      dest.data[destOffset + 3] = alpha;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** Rellena un rectangulo con transparente (recortado a limites). */
+export function clearRect(buffer: PixelBuffer, rect: PixelRect): boolean {
+  const clipped = clampRect(rect, buffer.width, buffer.height);
+  if (!clipped) return false;
+  let changed = false;
+  for (let row = 0; row < clipped.height; row++) {
+    const start = ((clipped.y + row) * buffer.width + clipped.x) * 4;
+    const end = start + clipped.width * 4;
+    for (let offset = start; offset < end; offset += 4) {
+      if (
+        buffer.data[offset] !== 0 ||
+        buffer.data[offset + 1] !== 0 ||
+        buffer.data[offset + 2] !== 0 ||
+        buffer.data[offset + 3] !== 0
+      ) {
+        changed = true;
+      }
+      writeColorAt(buffer.data, offset, TRANSPARENT);
+    }
+  }
+  return changed;
 }
