@@ -112,6 +112,20 @@ export function createStarterMap(): ProjectMap {
           'Pulsa Guardar arriba para conservar tu posición. Al volver, seguirás aquí.',
         ],
       },
+      {
+        id: 'npc-tendera',
+        name: 'Tendera Marta',
+        tileX: 12,
+        tileY: 6,
+        direction: 'left',
+        spriteResourceId: 'spritesheet-villager',
+        idleFrame: 0,
+        lines: [
+          '¡Hola! Llevo la tienda del pueblo: esferas de captura, pociones y piedras de evolución.',
+          'Los encuentros salvajes aparecen en la hierba alta. ¡Prueba suerte!',
+        ],
+        shopId: 'tienda-pueblo',
+      },
     ],
     signs: [
       {

@@ -9,14 +9,21 @@ import {
   type GameSnapshot,
 } from '../../src/storage/saveCodec';
 import { SAVE_KEY_PREFIX, SaveStore, saveKeyFor, type KeyValueStorage } from '../../src/storage/saveStore';
+import { createSampleProject } from '../../src/projects/sampleProject';
+import { createInitialRpgState, emptyRpgState } from '../../src/rpg/gameState';
 
 const SNAPSHOT: GameSnapshot = {
   mapId: 'pradera',
   player: { x: 184, y: 184, direction: 'up' },
   flags: { talkedToNpc: true, readSign: false, interactions: 2 },
+  rpg: createInitialRpgState(createSampleProject()),
 };
 const SAVED_AT = '2026-12-16T20:00:00.000Z';
 const PROJECT_ID = 'starter-pradera';
+
+function rpgOf(save: Record<string, unknown>): Record<string, unknown> {
+  return save.rpg as Record<string, unknown>;
+}
 
 function createMemoryStorage(): KeyValueStorage & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -49,10 +56,15 @@ describe('codec de guardado', () => {
       mapId: 'pradera',
       player: { x: 10, y: 20, direction: 'left' },
       flags: { talkedToNpc: false, readSign: false, interactions: 0 },
+      rpg: createInitialRpgState(createSampleProject()),
     };
     const save = createSave(PROJECT_ID, snapshot, SAVED_AT);
     expect(save.player).not.toBe(snapshot.player);
     expect(save.flags).not.toBe(snapshot.flags);
+    expect(save.rpg).not.toBe(snapshot.rpg);
+    expect(save.rpg.party[0]).not.toBe(snapshot.rpg.party[0]);
+    expect(save.rpg.bag).not.toBe(snapshot.rpg.bag);
+    expect(save.rpg.visitedMapIds).not.toBe(snapshot.rpg.visitedMapIds);
   });
 
   it('devuelve null ante JSON invalido', () => {
@@ -61,8 +73,67 @@ describe('codec de guardado', () => {
 
   it('rechaza versiones de formato no soportadas', () => {
     const raw = JSON.parse(serializeSave(createSave(PROJECT_ID, SNAPSHOT, SAVED_AT))) as Record<string, unknown>;
-    raw.formatVersion = 2;
+    raw.formatVersion = 3;
     expect(migrateSave(raw)).toBeNull();
+    raw.formatVersion = '2';
+    expect(migrateSave(raw)).toBeNull();
+  });
+
+  it('migra un guardado v1 a v2 con estado RPG vacio', () => {
+    const v1 = {
+      formatVersion: 1,
+      projectId: PROJECT_ID,
+      mapId: 'pradera',
+      player: { x: 120, y: 96, direction: 'down' },
+      flags: { talkedToNpc: true, readSign: false, interactions: 4 },
+      savedAt: SAVED_AT,
+    };
+    const migrated = migrateSave(v1);
+    expect(migrated).not.toBeNull();
+    expect(migrated?.formatVersion).toBe(SAVE_FORMAT_VERSION);
+    expect(migrated?.mapId).toBe('pradera');
+    expect(migrated?.player).toEqual(v1.player);
+    expect(migrated?.flags).toEqual(v1.flags);
+    expect(migrated?.rpg).toEqual(emptyRpgState());
+    expect(parseSave(JSON.stringify(v1))?.formatVersion).toBe(SAVE_FORMAT_VERSION);
+  });
+
+  it('rechaza estados RPG corruptos en v2', () => {
+    const base = JSON.parse(serializeSave(createSave(PROJECT_ID, SNAPSHOT, SAVED_AT))) as Record<string, unknown>;
+    const first = (v: Record<string, unknown>): Record<string, unknown> =>
+      (v.rpg as { party: Record<string, unknown>[] }).party[0]!;
+    const cases: ((value: Record<string, unknown>) => void)[] = [
+      (v) => delete v.rpg,
+      (v) => ((v.rpg as Record<string, unknown>).party = 'no'),
+      (v) => ((v.rpg as Record<string, unknown>).activeIndex = 5),
+      (v) => ((v.rpg as Record<string, unknown>).activeIndex = -1),
+      (v) => (first(v).currentHp = 999999),
+      (v) => (first(v).level = 101),
+      (v) => (first(v).moves = [{ moveId: 'x', pp: 5, maxPp: 1 }]),
+      (v) => ((v.rpg as Record<string, unknown>).box = [{ ...first(v) }]),
+      (v) => (((v.rpg as Record<string, unknown>).bag as Record<string, unknown>).money = -1),
+      (v) => (((v.rpg as Record<string, unknown>).bag as Record<string, unknown>).items = [{ itemId: 'x', quantity: 0 }]),
+      (v) => (((v.rpg as Record<string, unknown>).bag as Record<string, unknown>).items = [{ itemId: 'x', quantity: 1 }, { itemId: 'x', quantity: 2 }]),
+      (v) => ((v.rpg as Record<string, unknown>).quests = { q: { objectives: { a: -1 }, completed: false } }),
+      (v) => ((v.rpg as Record<string, unknown>).visitedMapIds = ['a', 'a']),
+      (v) => ((v.rpg as Record<string, unknown>).eggs = [{ uid: first(v).uid, speciesId: 'brote', stepsRemaining: 5, inheritedMoveIds: [] }]),
+      (v) => ((v.rpg as Record<string, unknown>).eggs = [{ uid: 'huevo-1', speciesId: 'brote', stepsRemaining: 0, inheritedMoveIds: [] }]),
+    ];
+    for (const mutate of cases) {
+      const copy = structuredClone(base);
+      mutate(copy);
+      expect(migrateSave(copy), `deberia rechazar: ${JSON.stringify(copy.rpg)}`).toBeNull();
+    }
+    // Un estado valido con huevo y equipo se conserva.
+    const valid = structuredClone(base);
+    (rpgOf(valid).eggs as unknown[]).push({
+      uid: 'huevo-1',
+      speciesId: 'brote',
+      stepsRemaining: 12,
+      inheritedMoveIds: ['placaje'],
+    });
+    const migrated = migrateSave(valid);
+    expect(migrated?.rpg.eggs).toHaveLength(1);
   });
 
   it('rechaza campos obligatorios invalidos', () => {

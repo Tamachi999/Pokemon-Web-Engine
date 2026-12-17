@@ -21,6 +21,27 @@ import {
 } from '../../storage/saveCodec';
 import type { StudioBus } from '../events';
 import type { ResourceResolver } from '../resourceSource';
+import {
+  ENCOUNTER_STEP_CHANCE,
+  isEncounterTile,
+  rollEncounter,
+  type WildEncounter,
+} from '../../rpg/creatureLogic';
+import {
+  advanceBreeding,
+  applyBagUse,
+  attemptCapture,
+  breedPartyMembers,
+  buyShopItem,
+  createInitialRpgState,
+  emptyRpgState,
+  recordMapVisit,
+  recordQuestEvent,
+  setActiveCreature,
+  useBagItem,
+  type RpgState,
+} from '../../rpg/gameState';
+import type { UseItemResult } from '../../rpg/inventory';
 
 export const RPG_SCENE_KEY = 'rpg-world';
 
@@ -46,6 +67,14 @@ const BODY_WIDTH = 10;
 const BODY_HEIGHT = 8;
 const BODY_OFFSET_X = 3;
 const BODY_OFFSET_Y = 8;
+/** Pasos (en pixeles recorridos) entre comprobaciones de eclosión de huevos. */
+const BREEDING_PIXEL_STEP = 24;
+
+export interface EggResult {
+  readonly ok: boolean;
+  readonly message?: string;
+  readonly error?: string;
+}
 
 export class RpgScene extends Phaser.Scene {
   private readonly project: Project;
@@ -73,6 +102,11 @@ export class RpgScene extends Phaser.Scene {
   private dialogueOpen = false;
   private ready = false;
   private inputEnabled = true;
+  private rpgState: RpgState = emptyRpgState();
+  private pendingEncounter: WildEncounter | null = null;
+  private modalOpen = false;
+  private lastEncounterTileKey: string | null = null;
+  private breedingPixels = 0;
 
   constructor(data: RpgSceneData) {
     super({ key: RPG_SCENE_KEY });
@@ -128,8 +162,15 @@ export class RpgScene extends Phaser.Scene {
     this.setupInput();
     this.setupAudio();
 
+    // Estado RPG: se conserva el del guardado si tiene equipo; si no, partida nueva.
+    const savedRpg = this.initialSave?.rpg;
+    this.rpgState = savedRpg && savedRpg.party.length > 0 ? savedRpg : createInitialRpgState(this.project);
     this.ready = true;
     this.bus.emit('game:ready', { mapName: mapDef.name });
+    this.emitRpgState();
+    for (const message of this.enterMap(mapDef.id)) {
+      this.bus.emit('hud:message', { speaker: null, text: message, blocking: false });
+    }
     if (this.missingResources.length > 0) {
       this.openBlockingDialogue(
         null,
@@ -138,15 +179,16 @@ export class RpgScene extends Phaser.Scene {
     }
   }
 
-  update(): void {
+  update(_time: number, delta: number): void {
     if (!this.ready || !this.player || !this.heldKeys || !this.cursors) return;
 
     const keys = this.heldKeys;
     const cursors = this.cursors;
     const body = this.player.body;
 
-    // La biblioteca u otra seccion tiene el foco: el personaje no responde al teclado.
-    if (!this.inputEnabled) {
+    // La biblioteca u otra seccion tiene el foco, hay un modal abierto o un
+    // encuentro pendiente: el personaje no se mueve ni interactua.
+    if (!this.inputEnabled || this.modalOpen || this.pendingEncounter) {
       body.setVelocity(0, 0);
       this.stopWalking();
       return;
@@ -179,6 +221,7 @@ export class RpgScene extends Phaser.Scene {
         this.player.play(animationKey, true);
       }
       if (this.tryTravel(direction)) return;
+      this.advanceBreedingBy(direction, delta);
     } else {
       body.setVelocity(0, 0);
       this.stopWalking();
@@ -186,7 +229,9 @@ export class RpgScene extends Phaser.Scene {
 
     if (interactPressed) {
       this.interact();
+      return;
     }
+    if (direction && this.checkEncounterStep()) return;
   }
 
   // -------------------------------------------------------------------------
@@ -203,7 +248,12 @@ export class RpgScene extends Phaser.Scene {
         direction: this.facing,
       },
       flags: { ...this.flags },
+      rpg: this.rpgState,
     };
+  }
+
+  getRpgState(): RpgState {
+    return this.rpgState;
   }
 
   resetToSpawn(): void {
@@ -219,6 +269,151 @@ export class RpgScene extends Phaser.Scene {
     this.player.anims.stop();
     this.player.setFrame(this.idleFrameFor(this.facing));
     for (const npc of this.npcs) npc.lineIndex = 0;
+    this.pendingEncounter = null;
+    this.modalOpen = false;
+    this.lastEncounterTileKey = null;
+    this.breedingPixels = 0;
+    this.rpgState = createInitialRpgState(this.project);
+    this.bus.emit('rpg:encounter', { encounter: null });
+    for (const message of this.enterMap(this.mapDef.id)) {
+      this.bus.emit('hud:message', { speaker: null, text: message, blocking: false });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Acciones RPG (las llama la UI a traves de RpgGameHandle)
+  // -------------------------------------------------------------------------
+
+  /** Lanza un objeto de captura contra el encuentro salvaje actual. */
+  throwCapture(itemId: string): void {
+    const encounter = this.pendingEncounter;
+    if (!encounter) return;
+    const outcome = attemptCapture(this.project, this.rpgState, encounter, itemId, Math.random());
+    if (!outcome.ok) {
+      this.bus.emit('hud:message', {
+        speaker: null,
+        text: outcome.error ?? 'No se pudo lanzar el objeto.',
+        blocking: false,
+      });
+      return;
+    }
+    this.rpgState = outcome.state;
+    this.emitRpgState();
+    const text = outcome.messages.join(' ');
+    if (outcome.captured) {
+      this.pendingEncounter = null;
+      this.bus.emit('rpg:encounter', { encounter: null });
+      this.openBlockingDialogue(null, text);
+    } else {
+      this.bus.emit('hud:message', { speaker: null, text, blocking: false });
+    }
+  }
+
+  fleeEncounter(): void {
+    if (!this.pendingEncounter) return;
+    this.pendingEncounter = null;
+    this.bus.emit('rpg:encounter', { encounter: null });
+    this.bus.emit('hud:message', { speaker: null, text: 'Escapaste del encuentro.', blocking: false });
+  }
+
+  /** Usa un objeto de la mochila sobre la criatura activa. */
+  useItem(itemId: string): UseItemResult {
+    const result = useBagItem(this.project, this.rpgState, itemId);
+    if (!result.ok) return result;
+    this.rpgState = applyBagUse(this.rpgState, result);
+    this.emitRpgState();
+    return result;
+  }
+
+  /** Cambia la criatura activa del equipo. */
+  setActivePartyMember(index: number): boolean {
+    const result = setActiveCreature(this.rpgState, index);
+    if (result.state === this.rpgState) return false;
+    this.rpgState = result.state;
+    this.emitRpgState();
+    return true;
+  }
+
+  /** Cria un huevo a partir de dos criaturas del equipo. */
+  createBreedingEgg(indexA: number, indexB: number): EggResult {
+    const result = breedPartyMembers(this.project, this.rpgState, indexA, indexB);
+    if (!result.ok) return { ok: false, error: result.error ?? 'No se pudo criar el huevo.' };
+    this.rpgState = result.state;
+    this.emitRpgState();
+    return { ok: true, message: result.message };
+  }
+
+  /** Compra una unidad de un objeto de la tienda. */
+  buyShopItem(shopId: string, itemId: string): EggResult {
+    const result = buyShopItem(this.project, this.rpgState, shopId, itemId);
+    if (!result.ok) return { ok: false, error: result.error ?? 'No se pudo comprar.' };
+    this.rpgState = result.state;
+    this.emitRpgState();
+    return { ok: true, message: result.messages.join(' ') };
+  }
+
+  /** Pausa o reanuda el control mientras la UI muestra un panel o tienda. */
+  setModalOpen(open: boolean): void {
+    this.modalOpen = open;
+    this.virtualDirection = null;
+    if (open && this.player) {
+      this.player.body.setVelocity(0, 0);
+      this.stopWalking();
+    }
+  }
+
+  private emitRpgState(): void {
+    this.bus.emit('rpg:state', { state: this.rpgState });
+  }
+
+  /** Registra la visita al mapa (misiones) y devuelve los avisos de misión. */
+  private enterMap(mapId: string): readonly string[] {
+    const result = recordMapVisit(this.project, this.rpgState, mapId);
+    this.rpgState = result.state;
+    this.emitRpgState();
+    return result.messages;
+  }
+
+  private startEncounter(encounter: WildEncounter): void {
+    if (!this.player) return;
+    this.pendingEncounter = encounter;
+    this.virtualDirection = null;
+    this.player.body.setVelocity(0, 0);
+    this.stopWalking();
+    this.bus.emit('rpg:encounter', { encounter });
+  }
+
+  /** True si al cambiar de casilla en zona de encuentro sale una criatura salvaje. */
+  private checkEncounterStep(): boolean {
+    if (!this.player || !this.mapDef) return false;
+    const tile = pixelToTile(this.player.x, this.player.y, this.tileSize);
+    const key = `${this.mapDef.id}:${tile.x},${tile.y}`;
+    if (key === this.lastEncounterTileKey) return false;
+    this.lastEncounterTileKey = key;
+    const encounters = this.mapDef.encounters ?? [];
+    if (encounters.length === 0 || !isEncounterTile(this.mapDef, tile.x, tile.y)) return false;
+    if (Math.random() >= ENCOUNTER_STEP_CHANCE) return false;
+    const wild = rollEncounter(this.project, this.mapDef, Math.random(), Math.random());
+    if (!wild) return false;
+    this.startEncounter(wild);
+    return true;
+  }
+
+  /** Suma pasos recorridos y avanza la eclosión de los huevos. */
+  private advanceBreedingBy(_direction: Direction, delta: number): void {
+    if (this.rpgState.eggs.length === 0) return;
+    const speed = this.project.game.playerSpeed;
+    this.breedingPixels += speed * (Math.min(100, Math.max(0, delta)) / 1000);
+    if (this.breedingPixels < BREEDING_PIXEL_STEP) return;
+    const steps = Math.floor(this.breedingPixels / BREEDING_PIXEL_STEP);
+    this.breedingPixels -= steps * BREEDING_PIXEL_STEP;
+    const result = advanceBreeding(this.project, this.rpgState, steps);
+    if (result.state === this.rpgState) return;
+    this.rpgState = result.state;
+    this.emitRpgState();
+    if (result.messages.length > 0) {
+      this.openBlockingDialogue(null, result.messages.join(' '));
+    }
   }
 
   playSaveSfx(): void {
@@ -295,6 +490,7 @@ export class RpgScene extends Phaser.Scene {
     this.tilemapLayers = [];
 
     this.mapDef = mapDef;
+    this.lastEncounterTileKey = null;
     this.tileSize = tilesetDef.tileWidth;
     this.tilemapLayers = this.createTilemapLayers(mapDef, tilesetDef);
     if (this.player) {
@@ -363,8 +559,15 @@ export class RpgScene extends Phaser.Scene {
     this.player.setFrame(this.idleFrameFor(this.facing));
     this.cameras.main.setBounds(0, 0, target.width * this.tileSize, target.height * this.tileSize);
     this.cameras.main.centerOn(position.x, position.y);
+    this.lastEncounterTileKey = null;
     if (this.inputEnabled) this.syncMusic();
-    this.bus.emit('hud:message', { speaker: null, text: `Has llegado a ${target.name}.`, blocking: false });
+    const questMessages = this.enterMap(target.id);
+    const arrival = `Has llegado a ${target.name}.`;
+    this.bus.emit('hud:message', {
+      speaker: null,
+      text: questMessages.length > 0 ? `${arrival} ${questMessages.join(' ')}` : arrival,
+      blocking: false,
+    });
   }
 
   private resolveStartState(mapDef: ProjectMap): { x: number; y: number; direction: Direction } {
@@ -497,7 +700,25 @@ export class RpgScene extends Phaser.Scene {
       npc.lineIndex++;
       this.flags = { ...this.flags, talkedToNpc: true, interactions: this.flags.interactions + 1 };
       this.playSfx(this.project.audio.sfxInteractResourceId);
-      this.openBlockingDialogue(npc.def.name, line);
+      const quest = recordQuestEvent(this.project, this.rpgState, {
+        kind: 'talk',
+        mapId: this.mapDef.id,
+        npcId: npc.def.id,
+      });
+      if (quest.state !== this.rpgState) {
+        this.rpgState = quest.state;
+        this.emitRpgState();
+      }
+      const text = quest.messages.length > 0 ? `${line} ${quest.messages.join(' ')}` : line;
+      const shop = npc.def.shopId
+        ? this.project.shops.find((candidate) => candidate.id === npc.def.shopId)
+        : undefined;
+      if (shop) {
+        this.bus.emit('hud:message', { speaker: npc.def.name, text, blocking: false });
+        this.bus.emit('rpg:shop', { shopId: shop.id, npcName: npc.def.name });
+        return;
+      }
+      this.openBlockingDialogue(npc.def.name, text);
       return;
     }
 

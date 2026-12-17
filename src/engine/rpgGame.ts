@@ -4,6 +4,8 @@ import Phaser from 'phaser';
 import type { Project } from '../projects/model';
 import type { Direction } from '../shared/grid';
 import type { GameSave, GameSnapshot } from '../storage/saveCodec';
+import type { RpgState } from '../rpg/gameState';
+import type { UseItemResult } from '../rpg/inventory';
 import type { StudioBus } from './events';
 import { builtinResourceResolver, type ResourceResolver } from './resourceSource';
 import { RPG_SCENE_KEY, RpgScene } from './scenes/RpgScene';
@@ -25,6 +27,7 @@ export interface RpgGameOptions {
 
 export interface RpgGameHandle {
   getSnapshot(): GameSnapshot | null;
+  getRpgState(): RpgState | null;
   resetToSpawn(): void;
   playSaveSfx(): void;
   setVirtualDirection(direction: Direction | null): void;
@@ -32,6 +35,20 @@ export interface RpgGameHandle {
   dismissDialogue(): void;
   /** Desactiva el control del personaje mientras la UI esta en otra seccion (biblioteca). */
   setInputEnabled(enabled: boolean): void;
+  /** Lanza un objeto de captura contra el encuentro salvaje actual. */
+  throwCapture(itemId: string): void;
+  /** Huye del encuentro salvaje actual. */
+  fleeEncounter(): void;
+  /** Usa un objeto de la mochila sobre la criatura activa. */
+  useItem(itemId: string): UseItemResult | null;
+  /** Cambia la criatura activa del equipo. */
+  setActivePartyMember(index: number): boolean;
+  /** Cria un huevo con dos criaturas del equipo. */
+  createBreedingEgg(indexA: number, indexB: number): { readonly ok: boolean; readonly message?: string; readonly error?: string };
+  /** Compra una unidad de un objeto de la tienda. */
+  buyShopItem(shopId: string, itemId: string): { readonly ok: boolean; readonly message?: string; readonly error?: string };
+  /** Pausa el control del personaje mientras hay un panel o tienda abiertos. */
+  setModalOpen(open: boolean): void;
   destroy(): void;
 }
 
@@ -77,12 +94,22 @@ export function createRpgGame(options: RpgGameOptions): RpgGameHandle {
 
   return {
     getSnapshot: () => getScene()?.getSnapshot() ?? null,
+    getRpgState: () => getScene()?.getRpgState() ?? null,
     resetToSpawn: () => getScene()?.resetToSpawn(),
     playSaveSfx: () => getScene()?.playSaveSfx(),
     setVirtualDirection: (direction: Direction | null) => getScene()?.setVirtualDirection(direction),
     triggerInteract: () => getScene()?.triggerInteract(),
     dismissDialogue: () => getScene()?.dismissDialogue(),
     setInputEnabled: (enabled: boolean) => getScene()?.setInputEnabled(enabled),
+    throwCapture: (itemId: string) => getScene()?.throwCapture(itemId),
+    fleeEncounter: () => getScene()?.fleeEncounter(),
+    useItem: (itemId: string) => getScene()?.useItem(itemId) ?? null,
+    setActivePartyMember: (index: number) => getScene()?.setActivePartyMember(index) ?? false,
+    createBreedingEgg: (indexA: number, indexB: number) =>
+      getScene()?.createBreedingEgg(indexA, indexB) ?? { ok: false, error: 'El juego no está listo.' },
+    buyShopItem: (shopId: string, itemId: string) =>
+      getScene()?.buyShopItem(shopId, itemId) ?? { ok: false, error: 'El juego no está listo.' },
+    setModalOpen: (open: boolean) => getScene()?.setModalOpen(open),
     destroy: () => game.destroy(true),
   };
 }

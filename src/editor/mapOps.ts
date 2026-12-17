@@ -63,6 +63,7 @@ export interface NpcInput {
   readonly direction?: Direction;
   readonly idleFrame?: number;
   readonly lines: readonly string[];
+  readonly shopId?: string;
 }
 
 export interface NpcChanges {
@@ -71,6 +72,8 @@ export interface NpcChanges {
   readonly direction?: Direction;
   readonly idleFrame?: number;
   readonly lines?: readonly string[];
+  /** Cadena vacia o null para quitar la tienda. */
+  readonly shopId?: string | null;
 }
 
 export interface SignInput {
@@ -589,6 +592,10 @@ export function addNpcToMap(project: Project, mapId: string, input: NpcInput): M
   if (!Number.isInteger(idleFrame) || idleFrame < 0) return fail('Fotograma en reposo no válido.');
   const linesResult = normalizeLines(input.lines);
   if (!linesResult.ok) return fail(linesResult.error);
+  const shopId = input.shopId?.trim() ?? '';
+  if (shopId.length > 0 && !project.shops.some((shop) => shop.id === shopId)) {
+    return fail('La tienda seleccionada no existe.');
+  }
 
   const name = input.name.trim();
   const entityId = uniqueId(`npc-${slugify(name) || 'npc'}`, entityIdsIn(map));
@@ -601,6 +608,7 @@ export function addNpcToMap(project: Project, mapId: string, input: NpcInput): M
     spriteResourceId: input.spriteResourceId,
     idleFrame,
     lines: linesResult.lines,
+    ...(shopId.length > 0 ? { shopId } : {}),
   };
   return {
     ok: true,
@@ -647,6 +655,16 @@ export function updateNpcInMap(
     const linesResult = normalizeLines(changes.lines);
     if (!linesResult.ok) return fail(linesResult.error);
     next = { ...next, lines: linesResult.lines };
+  }
+  if (changes.shopId !== undefined) {
+    const shopId = changes.shopId?.trim() ?? '';
+    if (shopId.length === 0) {
+      const { shopId: _removed, ...rest } = next;
+      next = rest;
+    } else {
+      if (!project.shops.some((shop) => shop.id === shopId)) return fail('La tienda seleccionada no existe.');
+      next = { ...next, shopId };
+    }
   }
   return {
     ok: true,

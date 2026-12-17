@@ -687,6 +687,19 @@ function validateRpgData(
     }
   });
 
+  // NPCs con tienda
+  if (Array.isArray(value.maps)) {
+    value.maps.forEach((rawMap, mapIndex) => {
+      if (!isRecord(rawMap) || !Array.isArray(rawMap.npcs)) return;
+      rawMap.npcs.forEach((rawNpc, npcIndex) => {
+        if (!isRecord(rawNpc) || rawNpc.shopId === undefined) return;
+        if (!isRpgId(rawNpc.shopId) || !shopIds.has(rawNpc.shopId)) {
+          errors.push(`maps[${mapIndex}].npcs[${npcIndex}].shopId: tienda inexistente.`);
+        }
+      });
+    });
+  }
+
   // Misiones
   const questIds = new Set<string>();
   const rawQuests = readList(value.quests, 'quests', errors);
@@ -1109,6 +1122,20 @@ export function migrateProject(value: unknown): unknown {
       economy: isRecord(migrated.economy)
         ? migrated.economy
         : { startingMoney: 0, currencyName: 'monedas' },
+      // v2 no tenia tiendas: cualquier shopId de un NPC es desconocido y se descarta.
+      maps: Array.isArray(migrated.maps)
+        ? migrated.maps.map((rawMap) => {
+            if (!isRecord(rawMap) || !Array.isArray(rawMap.npcs)) return rawMap;
+            return {
+              ...rawMap,
+              npcs: rawMap.npcs.map((rawNpc) => {
+                if (!isRecord(rawNpc) || rawNpc.shopId === undefined) return rawNpc;
+                const { shopId: _removed, ...rest } = rawNpc;
+                return rest;
+              }),
+            };
+          })
+        : migrated.maps,
     };
   }
   return migrated;

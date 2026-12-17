@@ -52,6 +52,8 @@ export interface MapNpc {
   readonly spriteResourceId: string;
   readonly idleFrame: number;
   readonly lines: readonly string[];
+  /** Tienda que abre el NPC al hablarle (opcional, Fase 5). */
+  readonly shopId?: string;
 }
 
 export interface MapSign {

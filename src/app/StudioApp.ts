@@ -39,11 +39,20 @@ import { CreatureEditorView } from './CreatureEditorView';
 import { formatBytes, inspectResourceFile, slugifyResourceName, validateImportMetadata } from '../library/importResource';
 import { createProjectBundle, parseProjectBundle, serializeProjectBundle } from '../library/projectBundle';
 import { RESOURCE_LIBRARY } from '../assets/library';
+import { catchChance, experienceProgress, type WildEncounter } from '../rpg/creatureLogic';
+import { MAX_EGGS } from '../rpg/breeding';
+import { objectiveLabel, questEntries } from '../rpg/quests';
+import type { RpgState } from '../rpg/gameState';
 
 type StudioView = 'game' | 'map' | 'library' | 'pixel' | 'sprite' | 'tileset' | 'animation' | 'audio' | 'creatures';
 type DrawerPanel = 'hierarchy' | 'inspector' | 'console';
 type ConsoleTab = 'resources' | 'log';
 type LogTone = 'info' | 'ok' | 'error';
+type RpgPanelTab = 'party' | 'bag' | 'quests' | 'breeding';
+interface RpgNotice {
+  readonly text: string;
+  readonly error: boolean;
+}
 
 interface LogEntry {
   readonly time: string;
@@ -134,7 +143,11 @@ const APP_TEMPLATE = `
               </button>
             </div>
             <div class="toast" data-role="toast" role="status" aria-live="polite" hidden></div>
+            <div class="rpg-modal" data-role="encounter" role="dialog" aria-modal="true" aria-label="Encuentro salvaje" hidden></div>
+            <div class="rpg-modal" data-role="rpg-panel" role="dialog" aria-modal="true" aria-label="Equipo, mochila y misiones" hidden></div>
+            <div class="rpg-modal" data-role="shop" role="dialog" aria-modal="true" aria-label="Tienda" hidden></div>
           </div>
+          <section class="rpg-bar" data-role="rpg-bar" aria-label="Estado de la partida"></section>
           <section class="touch-controls" data-role="touch-controls" aria-label="Controles táctiles">
             <div class="dpad" role="group" aria-label="Movimiento">
               <button type="button" class="pad pad-up" data-dir="up" aria-label="Arriba">▲</button>
@@ -248,9 +261,20 @@ export class StudioApp {
   private dialogueTextEl!: HTMLParagraphElement;
   private dialogueContinueEl!: HTMLButtonElement;
   private toastEl!: HTMLDivElement;
+  private rpgBarEl!: HTMLElement;
+  private encounterEl!: HTMLDivElement;
+  private rpgPanelEl!: HTMLDivElement;
+  private shopEl!: HTMLDivElement;
 
   private dialogueTimer: number | null = null;
   private toastTimer: number | null = null;
+
+  private rpgState: RpgState | null = null;
+  private activeEncounter: WildEncounter | null = null;
+  private openRpgTab: RpgPanelTab | null = null;
+  private rpgPanelNotice: RpgNotice | null = null;
+  private activeShop: { readonly shopId: string; readonly npcName: string; notice: RpgNotice | null } | null = null;
+  private breedingChoice: { a: number; b: number } = { a: 0, b: 1 };
 
   constructor(
     private readonly root: HTMLElement,
@@ -288,6 +312,10 @@ export class StudioApp {
     this.dialogueTextEl = this.mustQuery<HTMLParagraphElement>('[data-role="dialogue-text"]');
     this.dialogueContinueEl = this.mustQuery<HTMLButtonElement>('[data-role="dialogue-continue"]');
     this.toastEl = this.mustQuery<HTMLDivElement>('[data-role="toast"]');
+    this.rpgBarEl = this.mustQuery<HTMLElement>('[data-role="rpg-bar"]');
+    this.encounterEl = this.mustQuery<HTMLDivElement>('[data-role="encounter"]');
+    this.rpgPanelEl = this.mustQuery<HTMLDivElement>('[data-role="rpg-panel"]');
+    this.shopEl = this.mustQuery<HTMLDivElement>('[data-role="shop"]');
 
     this.setupViewTabs();
     this.setupWorkspacePanels();
@@ -317,6 +345,15 @@ export class StudioApp {
 
     this.bus.on('hud:message', ({ speaker, text, blocking }) => this.showMessage(speaker, text, blocking));
     this.bus.on('hud:dismiss', () => this.hideDialogue());
+    this.bus.on('rpg:state', ({ state }) => {
+      this.rpgState = state;
+      this.renderRpgUi();
+    });
+    this.bus.on('rpg:encounter', ({ encounter }) => {
+      this.activeEncounter = encounter;
+      this.renderEncounter();
+    });
+    this.bus.on('rpg:shop', ({ shopId, npcName }) => this.openShop(shopId, npcName));
     this.bus.on('game:ready', () => {
       // Sincroniza el control con la pestana activa (por si el juego tardo en arrancar).
       this.game?.setInputEnabled(this.activeView === 'game');
@@ -814,7 +851,9 @@ export class StudioApp {
 
     if (view === 'game') {
       this.game?.setInputEnabled(true);
+      this.renderRpgUi();
     } else {
+      this.closeAllRpgOverlays();
       this.resetTouchDirections();
       this.game?.setInputEnabled(false);
     }
@@ -836,6 +875,10 @@ export class StudioApp {
 
   private mountGame(save: GameSave | null, startMapId?: string): void {
     this.game?.destroy();
+    this.closeAllRpgOverlays();
+    this.rpgState = null;
+    this.activeEncounter = null;
+    this.renderRpgUi();
     this.game = createRpgGame({
       container: this.gameContainer,
       project: this.project,
@@ -961,9 +1004,603 @@ export class StudioApp {
 
   private resetGame(): void {
     this.store?.clear();
+    this.closeAllRpgOverlays();
+    this.activeEncounter = null;
     this.game?.resetToSpawn();
     this.hideDialogue();
     this.showToast('Progreso reiniciado');
+  }
+
+  // -------------------------------------------------------------------------
+  // Interfaz RPG (Fase 5): HUD, encuentros, equipo/mochila/misiones/crianza y tienda
+  // -------------------------------------------------------------------------
+
+  private renderRpgUi(): void {
+    if (!this.rpgBarEl) return;
+    this.renderRpgBar();
+    this.renderEncounter();
+    this.renderRpgPanel();
+    this.renderShop();
+  }
+
+  private closeAllRpgOverlays(): void {
+    this.openRpgTab = null;
+    this.rpgPanelNotice = null;
+    this.activeShop = null;
+    this.activeEncounter = null;
+    if (this.encounterEl) this.encounterEl.hidden = true;
+    if (this.rpgPanelEl) this.rpgPanelEl.hidden = true;
+    if (this.shopEl) this.shopEl.hidden = true;
+    this.game?.setModalOpen(false);
+  }
+
+  private closeRpgOverlays(): void {
+    this.openRpgTab = null;
+    this.rpgPanelNotice = null;
+    this.activeShop = null;
+    this.renderRpgUi();
+    this.game?.setModalOpen(false);
+  }
+
+  private speciesName(speciesId: string, nickname?: string | null): string {
+    if (nickname) return nickname;
+    return this.project.creatures.find((creature) => creature.id === speciesId)?.name ?? speciesId;
+  }
+
+  private itemDef(itemId: string) {
+    return this.project.items.find((item) => item.id === itemId);
+  }
+
+  private renderRpgBar(): void {
+    const state = this.rpgState;
+    if (!state) {
+      this.rpgBarEl.replaceChildren(el('span', { class: 'rpg-bar-info', text: 'Cargando partida…' }));
+      return;
+    }
+    const active = state.party[state.activeIndex] ?? state.party[0] ?? null;
+    const species = active ? this.project.creatures.find((creature) => creature.id === active.speciesId) : undefined;
+    const name = active ? this.speciesName(active.speciesId, active.nickname) : 'Sin criatura';
+    const hpText = active ? `PS ${active.currentHp}/${active.stats.hp}` : 'Sin equipo';
+    const questsDone = Object.values(state.quests).filter((progress) => progress.completed).length;
+    const totalQuests = this.project.quests.length;
+    const typeNames = species
+      ? species.typeIds
+          .map((typeId) => this.project.creatureTypes.find((type) => type.id === typeId)?.name ?? typeId)
+          .join('/')
+      : '';
+
+    const info = el(
+      'div',
+      { class: 'rpg-bar-info' },
+      el('div', { class: 'rpg-bar-line' },
+        el('strong', { text: name }),
+        el('span', { text: active ? ` Nv. ${active.level} · ${typeNames}` : '' }),
+        el('span', { class: 'rpg-bar-hp', text: ` ${hpText}` }),
+      ),
+      el('div', { class: 'rpg-bar-line rpg-bar-meta' },
+        el('span', { text: `${state.bag.money} ${this.project.economy.currencyName}` }),
+        el('span', { text: ` · Huevos: ${state.eggs.length}/${MAX_EGGS}` }),
+        el('span', { text: ` · Misiones: ${questsDone}/${totalQuests}` }),
+      ),
+    );
+    const buttons: HTMLButtonElement[] = [];
+    const entries: readonly { readonly tab: RpgPanelTab; readonly label: string }[] = [
+      { tab: 'party', label: 'Equipo' },
+      { tab: 'bag', label: 'Mochila' },
+      { tab: 'quests', label: 'Misiones' },
+      { tab: 'breeding', label: 'Crianza' },
+    ];
+    for (const entry of entries) {
+      const pressed = this.openRpgTab === entry.tab;
+      const button = el('button', {
+        class: `btn btn-small rpg-bar-btn${pressed ? ' is-active' : ''}`,
+        text: entry.label,
+        attrs: { type: 'button', 'aria-pressed': String(pressed), 'data-rpg-tab': entry.tab },
+      });
+      button.addEventListener('click', () => {
+        if (this.openRpgTab === entry.tab) this.closeRpgOverlays();
+        else this.openRpgPanel(entry.tab);
+      });
+      buttons.push(button);
+    }
+    this.rpgBarEl.replaceChildren(info, el('div', { class: 'rpg-bar-actions' }, ...buttons));
+  }
+
+  private renderEncounter(): void {
+    const encounter = this.activeEncounter;
+    this.encounterEl.hidden = encounter === null;
+    if (!encounter) {
+      this.encounterEl.replaceChildren();
+      return;
+    }
+    const species = this.project.creatures.find((creature) => creature.id === encounter.speciesId);
+    const state = this.rpgState;
+    const typeNames = species
+      ? species.typeIds
+          .map((typeId) => this.project.creatureTypes.find((type) => type.id === typeId)?.name ?? typeId)
+          .join(' / ')
+      : '';
+    const rows: HTMLElement[] = [];
+    if (!species || !state) {
+      rows.push(el('p', { class: 'rpg-note', text: 'No se encontró la criatura salvaje en el proyecto.' }));
+    } else {
+      rows.push(
+        el(
+          'p',
+          { class: 'rpg-note' },
+          el('strong', { text: `${species.name} salvaje` }),
+          el('span', { text: ` · Nv. ${encounter.level} · ${typeNames}` }),
+        ),
+        el('p', { class: 'rpg-hint', text: species.description }),
+      );
+      const balls = state.bag.items
+        .map((entry) => ({ entry, item: this.itemDef(entry.itemId) }))
+        .filter((pair) => pair.item?.category === 'capture' && pair.item.effect.kind === 'capture');
+      if (balls.length === 0) {
+        rows.push(el('p', { class: 'rpg-note is-error', text: 'No tienes esferas de captura. Compra más en la tienda o huye.' }));
+      } else {
+        const list = el('div', { class: 'rpg-actions-list' });
+        for (const { entry, item } of balls) {
+          if (!item || item.effect.kind !== 'capture') continue;
+          const capturePreview = catchChance(species, { ballBonus: item.effect.bonus });
+          const button = el('button', {
+            class: 'btn btn-small btn-primary',
+            text: `Lanzar ${item.name} (${entry.quantity}) · ${Math.round(capturePreview * 100)}%`,
+            attrs: { type: 'button', 'data-action': 'throw-capture', 'data-item-id': item.id },
+          });
+          button.addEventListener('click', () => this.game?.throwCapture(item.id));
+          list.append(button);
+        }
+        rows.push(list);
+      }
+    }
+    const fleeBtn = el('button', { class: 'btn btn-small', text: 'Huir', attrs: { type: 'button', 'data-action': 'flee' } });
+    fleeBtn.addEventListener('click', () => this.game?.fleeEncounter());
+    this.encounterEl.replaceChildren(
+      el(
+        'div',
+        { class: 'rpg-modal-card rpg-encounter-card' },
+        el('h3', { class: 'rpg-modal-title', text: '¡Criatura salvaje!' }),
+        ...rows,
+        el('div', { class: 'rpg-modal-footer' }, fleeBtn),
+      ),
+    );
+  }
+
+  private openRpgPanel(tab: RpgPanelTab): void {
+    if (!this.rpgState) {
+      this.showToast('El juego todavía no está listo');
+      return;
+    }
+    this.activeShop = null;
+    this.openRpgTab = tab;
+    this.rpgPanelNotice = null;
+    if (this.breedingChoice.a >= this.rpgState.party.length) this.breedingChoice.a = 0;
+    if (this.breedingChoice.b >= this.rpgState.party.length) this.breedingChoice.b = Math.min(1, Math.max(0, this.rpgState.party.length - 1));
+    this.renderRpgUi();
+    this.game?.setModalOpen(true);
+  }
+
+  private openShop(shopId: string, npcName: string): void {
+    if (!this.rpgState) return;
+    this.openRpgTab = null;
+    this.activeShop = { shopId, npcName, notice: null };
+    this.renderRpgUi();
+    this.game?.setModalOpen(true);
+  }
+
+  private setRpgNotice(target: 'panel' | 'shop', text: string, error: boolean): void {
+    if (target === 'panel') this.rpgPanelNotice = { text, error };
+    else if (this.activeShop) this.activeShop = { ...this.activeShop, notice: { text, error } };
+    this.renderRpgUi();
+  }
+
+  private renderRpgPanel(): void {
+    const tab = this.openRpgTab;
+    this.rpgPanelEl.hidden = tab === null;
+    if (tab === null) {
+      this.rpgPanelEl.replaceChildren();
+      return;
+    }
+    const state = this.rpgState;
+    const card = el('div', { class: 'rpg-modal-card rpg-panel-card' });
+    const closeBtn = el('button', { class: 'btn btn-small', text: 'Cerrar', attrs: { type: 'button', 'data-action': 'close-rpg-panel' } });
+    closeBtn.addEventListener('click', () => this.closeRpgOverlays());
+    const tabs: HTMLElement[] = [];
+    const tabEntries: readonly { readonly tab: RpgPanelTab; readonly label: string }[] = [
+      { tab: 'party', label: 'Equipo' },
+      { tab: 'bag', label: 'Mochila' },
+      { tab: 'quests', label: 'Misiones' },
+      { tab: 'breeding', label: 'Crianza' },
+    ];
+    for (const entry of tabEntries) {
+      const button = el('button', {
+        class: `rpg-panel-tab${entry.tab === tab ? ' is-active' : ''}`,
+        text: entry.label,
+        attrs: { type: 'button', role: 'tab', 'aria-selected': String(entry.tab === tab) },
+      });
+      button.addEventListener('click', () => {
+        this.openRpgTab = entry.tab;
+        this.rpgPanelNotice = null;
+        this.renderRpgUi();
+      });
+      tabs.push(button);
+    }
+    const body = el('div', { class: 'rpg-panel-body' });
+    if (!state) {
+      body.append(el('p', { class: 'rpg-note', text: 'La partida todavía no está lista.' }));
+    } else if (tab === 'party') {
+      this.renderPartyTab(body, state);
+    } else if (tab === 'bag') {
+      this.renderBagTab(body, state);
+    } else if (tab === 'quests') {
+      this.renderQuestsTab(body, state);
+    } else {
+      this.renderBreedingTab(body, state);
+    }
+    const header = el(
+      'div',
+      { class: 'rpg-modal-head' },
+      el('h3', { class: 'rpg-modal-title', text: 'Equipo y mochila' }),
+      closeBtn,
+    );
+    card.append(header, el('div', { class: 'rpg-panel-tabs', attrs: { role: 'tablist' } }, ...tabs));
+    if (this.rpgPanelNotice) {
+      card.append(
+        el('p', {
+          class: `rpg-notice${this.rpgPanelNotice.error ? ' is-error' : ' is-ok'}`,
+          text: this.rpgPanelNotice.text,
+          attrs: { role: 'status' },
+        }),
+      );
+    }
+    card.append(body);
+    this.rpgPanelEl.replaceChildren(card);
+  }
+
+  private renderPartyTab(body: HTMLElement, state: RpgState): void {
+    if (state.party.length === 0) {
+      body.append(el('p', { class: 'rpg-note', text: 'No tienes criaturas en el equipo.' }));
+      return;
+    }
+    const list = el('div', { class: 'rpg-list' });
+    state.party.forEach((member, index) => {
+      const species = this.project.creatures.find((creature) => creature.id === member.speciesId);
+      const typeNames = species
+        ? species.typeIds
+            .map((typeId) => this.project.creatureTypes.find((type) => type.id === typeId)?.name ?? typeId)
+            .join(' / ')
+        : '';
+      const isActive = index === (state.party[state.activeIndex] ? state.activeIndex : 0);
+      const progress = experienceProgress(this.project, member);
+      const activateBtn = el('button', {
+        class: `btn btn-small${isActive ? '' : ' btn-primary'}`,
+        text: isActive ? 'Activa' : 'Activar',
+        attrs: { type: 'button', disabled: isActive ? '' : undefined as unknown as string },
+      });
+      if (isActive) activateBtn.disabled = true;
+      activateBtn.addEventListener('click', () => {
+        this.game?.setActivePartyMember(index);
+      });
+      list.append(
+        el(
+          'div',
+          { class: `rpg-list-item${isActive ? ' is-active' : ''}` },
+          el(
+            'div',
+            { class: 'rpg-item-info' },
+            el(
+              'div',
+              { class: 'rpg-item-title' },
+              el('strong', { text: this.speciesName(member.speciesId, member.nickname) }),
+              el('span', { class: 'rpg-chip', text: `Nv. ${member.level}` }),
+              isActive ? el('span', { class: 'rpg-chip is-accent', text: 'Activa' }) : false,
+            ),
+            el('p', {
+              class: 'rpg-hint',
+              text: `${species?.name ?? member.speciesId} · ${typeNames || 'sin tipo'} · PS ${member.currentHp}/${member.stats.hp} · Exp. ${progress.current}/${progress.needed}`,
+            }),
+            el('p', {
+              class: 'rpg-hint',
+              text: `Ataque ${member.stats.attack} · Defensa ${member.stats.defense} · Atq. esp. ${member.stats.specialAttack} · Def. esp. ${member.stats.specialDefense} · Velocidad ${member.stats.speed}`,
+            }),
+          ),
+          activateBtn,
+        ),
+      );
+    });
+    body.append(list);
+    if (state.box.length > 0) {
+      body.append(el('p', { class: 'rpg-note', text: `Caja: ${state.box.length} criatura(s) guardada(s) (el equipo admite 6).` }));
+    }
+  }
+
+  private renderBagTab(body: HTMLElement, state: RpgState): void {
+    body.append(
+      el('p', {
+        class: 'rpg-note',
+        text: `Dinero: ${state.bag.money} ${this.project.economy.currencyName}`,
+      }),
+    );
+    if (state.bag.items.length === 0) {
+      body.append(el('p', { class: 'rpg-hint', text: 'La mochila está vacía. Visita la tienda del pueblo.' }));
+      return;
+    }
+    const list = el('div', { class: 'rpg-list' });
+    for (const entry of state.bag.items) {
+      const item = this.itemDef(entry.itemId);
+      if (!item) continue;
+      const actions = el('div', { class: 'rpg-item-actions' });
+      if (item.category === 'healing' || item.category === 'evolution') {
+        const useBtn = el('button', {
+          class: 'btn btn-small btn-primary',
+          text: 'Usar',
+          attrs: { type: 'button', 'data-action': 'use-item', 'data-item-id': item.id },
+        });
+        useBtn.addEventListener('click', () => {
+          const result = this.game?.useItem(item.id) ?? null;
+          if (!result) {
+            this.setRpgNotice('panel', 'El juego todavía no está listo.', true);
+          } else if (!result.ok) {
+            this.setRpgNotice('panel', result.error ?? 'No se pudo usar el objeto.', true);
+          } else {
+            this.setRpgNotice('panel', result.message, false);
+            this.appendLog(result.message, 'ok');
+          }
+        });
+        actions.append(useBtn);
+      } else {
+        actions.append(
+          el('span', {
+            class: 'rpg-hint',
+            text: item.category === 'capture' ? 'Se lanza en encuentros.' : 'Sin efecto usable.',
+          }),
+        );
+      }
+      list.append(
+        el(
+          'div',
+          { class: 'rpg-list-item' },
+          el(
+            'div',
+            { class: 'rpg-item-info' },
+            el(
+              'div',
+              { class: 'rpg-item-title' },
+              el('strong', { text: item.name }),
+              el('span', { class: 'rpg-chip', text: `× ${entry.quantity}` }),
+            ),
+            el('p', { class: 'rpg-hint', text: item.description }),
+          ),
+          actions,
+        ),
+      );
+    }
+    body.append(list);
+  }
+
+  private renderQuestsTab(body: HTMLElement, state: RpgState): void {
+    const entries = questEntries(this.project, state.quests);
+    if (entries.length === 0) {
+      body.append(el('p', { class: 'rpg-hint', text: 'El proyecto no tiene misiones definidas.' }));
+      return;
+    }
+    const list = el('div', { class: 'rpg-list' });
+    for (const entry of entries) {
+      const objectives = el('ul', { class: 'rpg-objectives' });
+      for (const item of entry.objectives) {
+        const done = item.progress >= item.required;
+        objectives.append(
+          el('li', {
+            class: done ? 'is-done' : '',
+            text: `${done ? '✓ ' : '• '}${objectiveLabel(this.project, item.objective, item.progress, item.required)}`,
+          }),
+        );
+      }
+      const rewardParts: string[] = [];
+      if (entry.quest.rewards.money > 0) {
+        rewardParts.push(`${entry.quest.rewards.money} ${this.project.economy.currencyName}`);
+      }
+      for (const reward of entry.quest.rewards.items) {
+        const itemName = this.itemDef(reward.itemId)?.name ?? reward.itemId;
+        rewardParts.push(`${reward.quantity} × ${itemName}`);
+      }
+      list.append(
+        el(
+          'div',
+          { class: `rpg-list-item rpg-quest${entry.completed ? ' is-done' : ''}` },
+          el(
+            'div',
+            { class: 'rpg-item-info' },
+            el(
+              'div',
+              { class: 'rpg-item-title' },
+              el('strong', { text: entry.quest.name }),
+              el('span', { class: `rpg-chip${entry.completed ? ' is-accent' : ''}`, text: entry.completed ? 'Completada' : 'En curso' }),
+            ),
+            el('p', { class: 'rpg-hint', text: entry.quest.description }),
+            objectives,
+            el('p', {
+              class: 'rpg-hint',
+              text: rewardParts.length > 0 ? `Recompensa: ${rewardParts.join(', ')}` : 'Sin recompensa',
+            }),
+          ),
+        ),
+      );
+    }
+    body.append(list);
+  }
+
+  private renderBreedingTab(body: HTMLElement, state: RpgState): void {
+    body.append(
+      el('p', {
+        class: 'rpg-hint',
+        text: `Los huevos eclosionan al caminar. La cría es la especie base del primer progenitor y hereda hasta 4 movimientos de los padres que no aprenda por nivel. Máximo ${MAX_EGGS} huevos.`,
+      }),
+    );
+    if (state.eggs.length > 0) {
+      const eggList = el('div', { class: 'rpg-list' });
+      for (const egg of state.eggs) {
+        const species = this.project.creatures.find((creature) => creature.id === egg.speciesId);
+        const inherited = egg.inheritedMoveIds
+          .map((moveId) => this.project.moves.find((move) => move.id === moveId)?.name ?? moveId)
+          .join(', ');
+        eggList.append(
+          el(
+            'div',
+            { class: 'rpg-list-item' },
+            el(
+              'div',
+              { class: 'rpg-item-info' },
+              el(
+                'div',
+                { class: 'rpg-item-title' },
+                el('strong', { text: `Huevo de ${species?.name ?? egg.speciesId}` }),
+                el('span', { class: 'rpg-chip', text: `${egg.stepsRemaining} pasos` }),
+              ),
+              el('p', {
+                class: 'rpg-hint',
+                text: inherited.length > 0 ? `Movimientos heredados: ${inherited}` : 'Sin movimientos heredados.',
+              }),
+            ),
+          ),
+        );
+      }
+      body.append(eggList);
+    } else {
+      body.append(el('p', { class: 'rpg-hint', text: 'No llevas ningún huevo encima.' }));
+    }
+    if (state.party.length < 2) {
+      body.append(el('p', { class: 'rpg-hint', text: 'Necesitas al menos dos criaturas en el equipo para criar.' }));
+      return;
+    }
+    const maxIndex = state.party.length - 1;
+    this.breedingChoice.a = Math.min(maxIndex, Math.max(0, this.breedingChoice.a));
+    this.breedingChoice.b = Math.min(maxIndex, Math.max(0, this.breedingChoice.b));
+    const makeSelect = (label: string, value: number, onChange: (index: number) => void): HTMLLabelElement => {
+      const select = el('select', { class: 'lib-input', attrs: { 'aria-label': label } });
+      state.party.forEach((member, index) => {
+        select.append(
+          el('option', {
+            text: `${this.speciesName(member.speciesId, member.nickname)} · Nv. ${member.level}`,
+            attrs: { value: String(index) },
+          }),
+        );
+      });
+      select.value = String(value);
+      select.addEventListener('change', () => onChange(Number(select.value)));
+      return el('label', { class: 'lib-field' }, el('span', { class: 'lib-field-label', text: label }), select);
+    };
+    const parentA = makeSelect('Progenitor A', this.breedingChoice.a, (index) => {
+      this.breedingChoice.a = index;
+      this.renderRpgPanel();
+    });
+    const parentB = makeSelect('Progenitor B', this.breedingChoice.b, (index) => {
+      this.breedingChoice.b = index;
+      this.renderRpgPanel();
+    });
+    const breedBtn = el('button', {
+      class: 'btn btn-small btn-primary',
+      text: 'Criar huevo',
+      attrs: { type: 'button', 'data-action': 'breed' },
+    });
+    breedBtn.disabled = this.breedingChoice.a === this.breedingChoice.b;
+    breedBtn.addEventListener('click', () => {
+      const result = this.game?.createBreedingEgg(this.breedingChoice.a, this.breedingChoice.b);
+      if (!result) {
+        this.setRpgNotice('panel', 'El juego todavía no está listo.', true);
+      } else if (!result.ok) {
+        this.setRpgNotice('panel', result.error ?? 'No se pudo criar el huevo.', true);
+      } else {
+        this.setRpgNotice('panel', result.message ?? 'Huevo creado.', false);
+        this.appendLog(result.message ?? 'Huevo creado.', 'ok');
+      }
+    });
+    body.append(el('div', { class: 'rpg-breeding-row' }, parentA, parentB, breedBtn));
+  }
+
+  private renderShop(): void {
+    const activeShop = this.activeShop;
+    this.shopEl.hidden = activeShop === null;
+    if (!activeShop) {
+      this.shopEl.replaceChildren();
+      return;
+    }
+    const state = this.rpgState;
+    const shop = this.project.shops.find((entry) => entry.id === activeShop.shopId);
+    const closeBtn = el('button', { class: 'btn btn-small', text: 'Cerrar', attrs: { type: 'button', 'data-action': 'close-shop' } });
+    closeBtn.addEventListener('click', () => this.closeRpgOverlays());
+    const card = el('div', { class: 'rpg-modal-card rpg-shop-card' });
+    card.append(
+      el(
+        'div',
+        { class: 'rpg-modal-head' },
+        el('h3', { class: 'rpg-modal-title', text: shop?.name ?? 'Tienda' }),
+        closeBtn,
+      ),
+      el('p', { class: 'rpg-hint', text: `Atiende: ${activeShop.npcName}` }),
+    );
+    if (!shop || !state) {
+      card.append(el('p', { class: 'rpg-note is-error', text: 'La tienda no está disponible en este proyecto.' }));
+      this.shopEl.replaceChildren(card);
+      return;
+    }
+    card.append(
+      el('p', { class: 'rpg-note', text: `Dinero: ${state.bag.money} ${this.project.economy.currencyName}` }),
+    );
+    if (activeShop.notice) {
+      card.append(
+        el('p', {
+          class: `rpg-notice${activeShop.notice.error ? ' is-error' : ' is-ok'}`,
+          text: activeShop.notice.text,
+          attrs: { role: 'status' },
+        }),
+      );
+    }
+    const list = el('div', { class: 'rpg-list' });
+    for (const itemId of shop.itemIds) {
+      const item = this.itemDef(itemId);
+      if (!item) continue;
+      const owned = state.bag.items.find((entry) => entry.itemId === itemId)?.quantity ?? 0;
+      const buyBtn = el('button', {
+        class: 'btn btn-small btn-primary',
+        text: `Comprar · ${item.price} ${this.project.economy.currencyName}`,
+        attrs: { type: 'button', 'data-action': 'buy-item', 'data-item-id': item.id },
+      });
+      buyBtn.disabled = state.bag.money < item.price || owned >= 999;
+      buyBtn.addEventListener('click', () => {
+        const result = this.game?.buyShopItem(shop.id, item.id);
+        if (!result) {
+          this.setRpgNotice('shop', 'El juego todavía no está listo.', true);
+        } else if (!result.ok) {
+          this.setRpgNotice('shop', result.error ?? 'No se pudo comprar.', true);
+        } else {
+          const text = result.message ?? `Compraste ${item.name}.`;
+          this.setRpgNotice('shop', text, false);
+          this.appendLog(text, 'ok');
+        }
+      });
+      list.append(
+        el(
+          'div',
+          { class: 'rpg-list-item' },
+          el(
+            'div',
+            { class: 'rpg-item-info' },
+            el(
+              'div',
+              { class: 'rpg-item-title' },
+              el('strong', { text: item.name }),
+              el('span', { class: 'rpg-chip', text: `Tienes ${owned}` }),
+            ),
+            el('p', { class: 'rpg-hint', text: item.description }),
+          ),
+          buyBtn,
+        ),
+      );
+    }
+    card.append(list);
+    this.shopEl.replaceChildren(card);
   }
 
   private showMessage(speaker: string | null, text: string, blocking: boolean): void {
