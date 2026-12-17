@@ -83,5 +83,13 @@
 - `styles.css`: estilos de cruceta y botón de acción, adaptados a pantallas pequeñas; ayuda actualizada.
 - Pruebas: `npm run typecheck`, `npm test` (49 en verde) y `npm run build` correctos. La interacción táctil concreta sigue pendiente de comprobación manual en el móvil (misma limitación de entorno: sin navegador automatizable en Termux).
 
+## Sesión 4 — Diálogos bloqueantes y cierre explícito (2026-12-16)
+- Correcciones reportadas al probar en móvil: (1) el jugador podía moverse durante un diálogo; (2) el texto de interacción permanecía visible demasiado tiempo.
+- `RpgScene`: estado `dialogueOpen`. Mientras está abierto, `update()` anula la velocidad e ignora teclado/cruceta; `Interactuar`/`E`/`Espacio` cierra el diálogo. Al cerrar se emite `hud:dismiss`.
+- Eventos: `hud:message` añade `blocking: boolean`; los diálogos de NPC/cartel son bloqueantes (`blocking: true`) y permanecen hasta que el jugador los cierra; los avisos del sistema (`blocking: false`, p. ej. "No hay nada que examinar aquí") se ocultan solos a los 3 s.
+- `StudioApp`: el cuadro de diálogo muestra el botón **Continuar ▸** solo en diálogos bloqueantes y todo el cuadro es tocable para cerrarlo; se eliminó el temporizador de 9 s de los diálogos bloqueantes.
+- `RpgGameHandle` expone `dismissDialogue()`. `resetToSpawn()` limpia `dialogueOpen` y `virtualDirection`.
+- Pruebas: `npm run typecheck`, `npm test` (49 en verde) y `npm run build` correctos. Sigue pendiente la comprobación táctil manual en el móvil.
+
 ## Próxima tarea concreta
-Tras confirmar manualmente la Fase 1 en navegador (incluidos los controles táctiles), iniciar la **Fase 2 — Biblioteca**: manifiesto consultable, categorías, etiquetas, búsqueda, filtros, miniaturas, carga bajo demanda e importación básica con metadatos/licencias.
+Tras confirmar manualmente la Fase 1 en navegador (incluidos los controles táctiles y el cierre de diálogos), iniciar la **Fase 2 — Biblioteca**: manifiesto consultable, categorías, etiquetas, búsqueda, filtros, miniaturas, carga bajo demanda e importación básica con metadatos/licencias.

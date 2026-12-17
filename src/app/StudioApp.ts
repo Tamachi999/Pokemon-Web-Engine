@@ -29,6 +29,9 @@ const APP_TEMPLATE = `
         <div class="dialogue" data-role="dialogue" hidden>
           <span class="dialogue-speaker" data-role="speaker"></span>
           <p class="dialogue-text" data-role="dialogue-text"></p>
+          <button type="button" class="dialogue-continue" data-role="dialogue-continue" hidden>
+            Continuar ▸
+          </button>
         </div>
         <div class="toast" data-role="toast" role="status" aria-live="polite" hidden></div>
       </div>
@@ -64,6 +67,7 @@ export class StudioApp {
   private dialogue!: HTMLDivElement;
   private speakerEl!: HTMLSpanElement;
   private dialogueTextEl!: HTMLParagraphElement;
+  private dialogueContinueEl!: HTMLButtonElement;
   private toastEl!: HTMLDivElement;
 
   private dialogueTimer: number | null = null;
@@ -82,16 +86,23 @@ export class StudioApp {
     this.dialogue = this.mustQuery<HTMLDivElement>('[data-role="dialogue"]');
     this.speakerEl = this.mustQuery<HTMLSpanElement>('[data-role="speaker"]');
     this.dialogueTextEl = this.mustQuery<HTMLParagraphElement>('[data-role="dialogue-text"]');
+    this.dialogueContinueEl = this.mustQuery<HTMLButtonElement>('[data-role="dialogue-continue"]');
     this.toastEl = this.mustQuery<HTMLDivElement>('[data-role="toast"]');
+
+    this.dialogue.addEventListener('click', () => {
+      if (this.dialogueContinueEl.hidden) return;
+      this.game?.dismissDialogue();
+    });
 
     this.store = this.storage ? new SaveStore(this.storage, this.project.projectId) : null;
     const initialSave = this.store?.load() ?? null;
 
-    this.bus.on('hud:message', ({ speaker, text }) => this.showMessage(speaker, text));
+    this.bus.on('hud:message', ({ speaker, text, blocking }) => this.showMessage(speaker, text, blocking));
+    this.bus.on('hud:dismiss', () => this.hideDialogue());
     this.bus.on('game:ready', () => {
       this.showToast(initialSave ? 'Partida cargada' : 'Nueva partida: explora y habla con Bruno');
       if (!this.store) {
-        this.showMessage(null, 'Tu navegador no permite almacenamiento local: no se podrán guardar partidas.');
+        this.showMessage(null, 'Tu navegador no permite almacenamiento local: no se podrán guardar partidas.', false);
       }
     });
 
@@ -196,14 +207,23 @@ export class StudioApp {
     this.showToast('Progreso reiniciado');
   }
 
-  private showMessage(speaker: string | null, text: string): void {
+  private showMessage(speaker: string | null, text: string, blocking: boolean): void {
     this.speakerEl.textContent = speaker ?? 'Aviso';
     this.speakerEl.classList.toggle('is-system', speaker === null);
     this.dialogueTextEl.textContent = text;
+    this.dialogue.classList.toggle('is-blocking', blocking);
+    this.dialogueContinueEl.hidden = !blocking;
     this.dialogue.hidden = false;
 
-    if (this.dialogueTimer !== null) window.clearTimeout(this.dialogueTimer);
-    this.dialogueTimer = window.setTimeout(() => this.hideDialogue(), 9000);
+    if (this.dialogueTimer !== null) {
+      window.clearTimeout(this.dialogueTimer);
+      this.dialogueTimer = null;
+    }
+    if (!blocking) {
+      // Avisos del sistema: se ocultan solos. Los dialogos bloqueantes esperan
+      // a que el jugador pulse Interactuar o toque el cuadro.
+      this.dialogueTimer = window.setTimeout(() => this.hideDialogue(), 3000);
+    }
   }
 
   private hideDialogue(): void {

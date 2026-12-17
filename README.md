@@ -33,7 +33,7 @@ npm run dev -- --host 0.0.0.0
 
 **Táctiles / ratón (móvil):**
 - **Cruceta** en pantalla: mantener pulsado para moverse en cuatro direcciones.
-- **Botón Interactuar** (E): hablar con el NPC o leer el cartel de la casilla enfrentada.
+- **Botón Interactuar** (E): hablar con el NPC o leer el cartel de la casilla enfrentada. Mientras hay un diálogo abierto el personaje no se mueve; pulsa **Interactuar** o toca el cuadro/**Continuar ▸** para cerrarlo.
 
 **Teclado (escritorio):**
 - **W A S D** o **flechas**: movimiento en cuatro direcciones.

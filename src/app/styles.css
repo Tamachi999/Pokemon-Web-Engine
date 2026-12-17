@@ -181,7 +181,33 @@ body {
   padding: 10px 14px;
   backdrop-filter: blur(4px);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
-  pointer-events: none;
+  pointer-events: auto;
+}
+
+.dialogue.is-blocking {
+  cursor: pointer;
+  border-color: #4a6688;
+}
+
+.dialogue-continue {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid #6ea8ff;
+  background: rgba(76, 141, 255, 0.16);
+  color: #cfe2ff;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.dialogue-continue[hidden] {
+  display: none;
 }
 
 .dialogue-speaker {

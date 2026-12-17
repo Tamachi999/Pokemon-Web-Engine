@@ -57,6 +57,7 @@ export class RpgScene extends Phaser.Scene {
   private facing: Direction = 'down';
   private flags: GameFlags = createInitialFlags();
   private virtualDirection: Direction | null = null;
+  private dialogueOpen = false;
   private ready = false;
 
   constructor(data: RpgSceneData) {
@@ -84,10 +85,7 @@ export class RpgScene extends Phaser.Scene {
     }
 
     this.load.on('loaderror', (file: { key?: string }) => {
-      this.bus.emit('hud:message', {
-        speaker: null,
-        text: `No se pudo cargar el recurso "${file.key ?? 'desconocido'}".`,
-      });
+      this.openBlockingDialogue(null, `No se pudo cargar el recurso "${file.key ?? 'desconocido'}".`);
     });
   }
 
@@ -121,6 +119,16 @@ export class RpgScene extends Phaser.Scene {
 
     const keys = this.heldKeys;
     const cursors = this.cursors;
+    const body = this.player.body;
+    const interactPressed = Phaser.Input.Keyboard.JustDown(keys.E) || Phaser.Input.Keyboard.JustDown(keys.SPACE);
+
+    // Con un dialogo abierto el personaje no se mueve; Interactuar lo cierra.
+    if (this.dialogueOpen) {
+      body.setVelocity(0, 0);
+      this.stopWalking();
+      if (interactPressed) this.interact();
+      return;
+    }
 
     let direction: Direction | null = null;
     if (keys.W.isDown || cursors.up.isDown) direction = 'up';
@@ -129,7 +137,6 @@ export class RpgScene extends Phaser.Scene {
     else if (keys.D.isDown || cursors.right.isDown) direction = 'right';
     else if (this.virtualDirection) direction = this.virtualDirection;
 
-    const body = this.player.body;
     if (direction) {
       const vector = DIRECTION_VECTORS[direction];
       const speed = this.project.game.playerSpeed;
@@ -141,13 +148,10 @@ export class RpgScene extends Phaser.Scene {
       }
     } else {
       body.setVelocity(0, 0);
-      if (this.player.anims.isPlaying) {
-        this.player.anims.stop();
-        this.player.setFrame(this.idleFrameFor(this.facing));
-      }
+      this.stopWalking();
     }
 
-    if (Phaser.Input.Keyboard.JustDown(keys.E) || Phaser.Input.Keyboard.JustDown(keys.SPACE)) {
+    if (interactPressed) {
       this.interact();
     }
   }
@@ -171,6 +175,8 @@ export class RpgScene extends Phaser.Scene {
 
   resetToSpawn(): void {
     if (!this.ready || !this.player || !this.mapDef) return;
+    this.dialogueOpen = false;
+    this.virtualDirection = null;
     const spawnTile = this.mapDef.playerSpawn;
     const position = tileToPixelCenter(spawnTile.tileX, spawnTile.tileY, this.tileSize);
     this.player.setPosition(position.x, position.y);
@@ -188,13 +194,20 @@ export class RpgScene extends Phaser.Scene {
 
   /** Direccion mantenida desde controles tactiles (null = ninguna). */
   setVirtualDirection(direction: Direction | null): void {
-    this.virtualDirection = direction;
+    this.virtualDirection = this.dialogueOpen ? null : direction;
   }
 
   /** Pulsacion del boton tactil de interaccion. */
   triggerInteract(): void {
     if (!this.ready) return;
     this.interact();
+  }
+
+  /** Cierra el dialogo bloqueante actual (tocar el cuadro de texto). */
+  dismissDialogue(): void {
+    if (!this.dialogueOpen) return;
+    this.dialogueOpen = false;
+    this.bus.emit('hud:dismiss', { dismissed: true });
   }
 
   // -------------------------------------------------------------------------
@@ -325,7 +338,13 @@ export class RpgScene extends Phaser.Scene {
   // -------------------------------------------------------------------------
 
   private interact(): void {
+    // Si hay un dialogo abierto, la misma accion lo cierra.
+    if (this.dialogueOpen) {
+      this.dismissDialogue();
+      return;
+    }
     if (!this.player || !this.mapDef) return;
+
     const playerTile = pixelToTile(this.player.x, this.player.y, this.tileSize);
     const target = facingTile(playerTile.x, playerTile.y, this.facing);
 
@@ -336,7 +355,7 @@ export class RpgScene extends Phaser.Scene {
       npc.lineIndex++;
       this.flags = { ...this.flags, talkedToNpc: true, interactions: this.flags.interactions + 1 };
       this.playSfx(this.project.audio.sfxInteractResourceId);
-      this.bus.emit('hud:message', { speaker: npc.def.name, text: line });
+      this.openBlockingDialogue(npc.def.name, line);
       return;
     }
 
@@ -344,11 +363,34 @@ export class RpgScene extends Phaser.Scene {
     if (sign) {
       this.flags = { ...this.flags, readSign: true, interactions: this.flags.interactions + 1 };
       this.playSfx(this.project.audio.sfxInteractResourceId);
-      this.bus.emit('hud:message', { speaker: 'Cartel', text: sign.text });
+      this.openBlockingDialogue('Cartel', sign.text);
       return;
     }
 
-    this.bus.emit('hud:message', { speaker: null, text: 'No hay nada que examinar aqui.' });
+    // Aviso breve: no bloquea el movimiento y la UI lo oculta solo.
+    this.bus.emit('hud:message', {
+      speaker: null,
+      text: 'No hay nada que examinar aqui.',
+      blocking: false,
+    });
+  }
+
+  private openBlockingDialogue(speaker: string | null, text: string): void {
+    this.dialogueOpen = true;
+    this.virtualDirection = null;
+    if (this.player) {
+      this.player.body.setVelocity(0, 0);
+      this.stopWalking();
+    }
+    this.bus.emit('hud:message', { speaker, text, blocking: true });
+  }
+
+  private stopWalking(): void {
+    if (!this.player) return;
+    if (this.player.anims.isPlaying) {
+      this.player.anims.stop();
+      this.player.setFrame(this.idleFrameFor(this.facing));
+    }
   }
 
   private playSfx(resourceId: string): void {

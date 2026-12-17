@@ -20,6 +20,7 @@ export interface RpgGameHandle {
   playSaveSfx(): void;
   setVirtualDirection(direction: Direction | null): void;
   triggerInteract(): void;
+  dismissDialogue(): void;
   destroy(): void;
 }
 
@@ -60,6 +61,7 @@ export function createRpgGame(options: RpgGameOptions): RpgGameHandle {
     playSaveSfx: () => getScene()?.playSaveSfx(),
     setVirtualDirection: (direction: Direction | null) => getScene()?.setVirtualDirection(direction),
     triggerInteract: () => getScene()?.triggerInteract(),
+    dismissDialogue: () => getScene()?.dismissDialogue(),
     destroy: () => game.destroy(true),
   };
 }
