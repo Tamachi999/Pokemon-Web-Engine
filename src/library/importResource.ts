@@ -2,20 +2,24 @@
 // sin DOM): detecta formato por firma binaria, extrae dimensiones/duracion,
 // valida los metadatos y valida registros leidos de IndexedDB.
 
-import type { ResourceCategory, ResourceDimensions, ResourceFormat } from '../assets/library';
+import { isAudioFormat, type AudioFormat, type ResourceCategory, type ResourceDimensions, type ResourceFormat } from '../assets/library';
 import { IMPORTED_RESOURCE_VERSION, type ImportedResourceRecord } from './model';
 import { parseTagInput } from './query';
 
-export const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+/** 120 s de WAV estéreo a 48 kHz y 16 bits ocupan unos 23 MB. */
+export const MAX_AUDIO_BYTES = 24 * 1024 * 1024;
 export const MAX_IMAGE_SIDE = 1024;
-export const MAX_WAV_SECONDS = 120;
+export const MAX_AUDIO_SECONDS = 120;
 export const MAX_NAME_LENGTH = 60;
 export const MAX_DESCRIPTION_LENGTH = 240;
 export const MAX_TAGS = 8;
 export const MAX_TAG_LENGTH = 24;
 
-export const MAX_IMPORT_BYTES_LABEL = '2 MB';
-export const ACCEPTED_IMPORT_ACCEPT = '.png,.wav,image/png,audio/wav';
+export const MAX_IMAGE_BYTES_LABEL = '2 MB';
+export const MAX_AUDIO_BYTES_LABEL = '24 MB';
+/** Formatos que se muestran en el selector de archivos (la validación decide después). */
+export const ACCEPTED_IMPORT_ACCEPT = 'image/png,audio/*,.png,.wav,.mp3,.ogg,.oga,.opus,.m4a,.flac';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -38,7 +42,14 @@ export function isResourceCategory(value: unknown): value is ResourceCategory {
 }
 
 export function isResourceFormat(value: unknown): value is ResourceFormat {
-  return value === 'png' || value === 'wav';
+  return (
+    value === 'png' ||
+    value === 'wav' ||
+    value === 'mp3' ||
+    value === 'ogg' ||
+    value === 'm4a' ||
+    value === 'flac'
+  );
 }
 
 export function formatBytes(bytes: number): string {
@@ -164,6 +175,10 @@ function inspectWav(bytes: Uint8Array, sizeBytes: number, fileName: string): Ins
       channels = view.getUint16(body + 2, true);
       sampleRate = view.getUint32(body + 4, true);
       bitsPerSample = view.getUint16(body + 14, true);
+      // WAVE_FORMAT_EXTENSIBLE: el formato real está en los primeros 2 bytes del GUID.
+      if (audioFormat === 0xfffe && chunkSize >= 40 && body + 40 <= bytes.length) {
+        audioFormat = view.getUint16(body + 24, true);
+      }
     } else if (chunkId === 'data') {
       dataBytes = Math.min(chunkSize, bytes.length - body);
       break;
@@ -174,26 +189,33 @@ function inspectWav(bytes: Uint8Array, sizeBytes: number, fileName: string): Ins
   if (audioFormat < 0 || dataBytes < 0) {
     return { ok: false, error: 'Al WAV le falta la cabecera fmt o el bloque de datos.' };
   }
-  if (audioFormat !== 1) {
-    return { ok: false, error: 'Solo se admite WAV PCM sin comprimir.' };
+  if (audioFormat !== 1 && audioFormat !== 3) {
+    return { ok: false, error: 'Solo se admite WAV PCM o de coma flotante sin comprimir.' };
   }
   if (channels !== 1 && channels !== 2) {
     return { ok: false, error: 'El WAV debe tener uno o dos canales.' };
   }
-  if (sampleRate < 8000 || sampleRate > 48000) {
-    return { ok: false, error: 'Frecuencia de muestreo no admitida (se admite de 8000 a 48000 Hz).' };
+  if (sampleRate < 8000 || sampleRate > 96000) {
+    return { ok: false, error: 'Frecuencia de muestreo no admitida (se admite de 8000 a 96000 Hz).' };
   }
-  if (bitsPerSample !== 16) {
-    return { ok: false, error: 'Solo se admite WAV PCM de 16 bits.' };
+  const validBits =
+    audioFormat === 1
+      ? bitsPerSample === 8 || bitsPerSample === 16 || bitsPerSample === 24 || bitsPerSample === 32
+      : bitsPerSample === 32;
+  if (!validBits) {
+    return {
+      ok: false,
+      error: 'Profundidad no admitida (WAV PCM de 8, 16, 24 o 32 bits, o coma flotante de 32 bits).',
+    };
   }
   if (dataBytes <= 0) {
     return { ok: false, error: 'El WAV no contiene audio.' };
   }
   const duration = dataBytes / (sampleRate * channels * (bitsPerSample / 8));
-  if (duration > MAX_WAV_SECONDS) {
+  if (duration > MAX_AUDIO_SECONDS) {
     return {
       ok: false,
-      error: `El audio dura ${duration.toFixed(1)} s y supera el máximo de ${MAX_WAV_SECONDS} s.`,
+      error: `El audio dura ${duration.toFixed(1)} s y supera el máximo de ${MAX_AUDIO_SECONDS} s.`,
     };
   }
   return {
@@ -208,22 +230,196 @@ function inspectWav(bytes: Uint8Array, sizeBytes: number, fileName: string): Ins
   };
 }
 
+function mp3FrameAt(bytes: Uint8Array, offset: number): boolean {
+  if (offset + 4 > bytes.length) return false;
+  const b0 = bytes[offset] ?? 0;
+  const b1 = bytes[offset + 1] ?? 0;
+  const b2 = bytes[offset + 2] ?? 0;
+  if (b0 !== 0xff || (b1 & 0xe0) !== 0xe0) return false;
+  const version = (b1 >> 3) & 0x03;
+  const layer = (b1 >> 1) & 0x03;
+  const bitrateIndex = (b2 >> 4) & 0x0f;
+  const sampleRateIndex = (b2 >> 2) & 0x03;
+  return version !== 1 && layer !== 0 && bitrateIndex !== 0 && bitrateIndex !== 15 && sampleRateIndex !== 3;
+}
+
+function looksLikeMp3(bytes: Uint8Array): boolean {
+  if (bytes.length < 4) return false;
+  if (mp3FrameAt(bytes, 0)) return true;
+  if (readAscii(bytes, 0, 3) !== 'ID3' || bytes.length < 10) return false;
+  // Tamano synchsafe del tag ID3v2.
+  const tagSize =
+    ((bytes[6] ?? 0) & 0x7f) * 0x200000 +
+    ((bytes[7] ?? 0) & 0x7f) * 0x4000 +
+    ((bytes[8] ?? 0) & 0x7f) * 0x80 +
+    ((bytes[9] ?? 0) & 0x7f);
+  const searchStart = 10 + tagSize;
+  if (searchStart + 4 > bytes.length) return false;
+  const searchEnd = Math.min(searchStart + 2048, bytes.length - 4);
+  for (let offset = searchStart; offset <= searchEnd; offset++) {
+    if (mp3FrameAt(bytes, offset)) return true;
+  }
+  return false;
+}
+
+function containsAscii(bytes: Uint8Array, needle: string, limit: number): boolean {
+  if (needle.length === 0) return true;
+  const end = Math.min(bytes.length, limit) - needle.length;
+  for (let offset = 0; offset <= end; offset++) {
+    let matches = true;
+    for (let index = 0; index < needle.length; index++) {
+      if ((bytes[offset + index] ?? 0) !== needle.charCodeAt(index)) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) return true;
+  }
+  return false;
+}
+
+function looksLikeOggAudio(bytes: Uint8Array): boolean {
+  if (bytes.length < 27 || readAscii(bytes, 0, 4) !== 'OggS') return false;
+  // Solo Vorbis y Opus son decodificables por los navegadores habituales.
+  return containsAscii(bytes, 'vorbis', 1024) || containsAscii(bytes, 'OpusHead', 1024);
+}
+
+function looksLikeFlac(bytes: Uint8Array): boolean {
+  if (bytes.length < 42 || readAscii(bytes, 0, 4) !== 'fLaC') return false;
+  // Primer bloque de metadatos: debe ser STREAMINFO (tipo 0, longitud 34).
+  return (
+    ((bytes[4] ?? 0) & 0x7f) === 0 &&
+    (bytes[5] ?? 0) === 0 &&
+    (bytes[6] ?? 0) === 0 &&
+    (bytes[7] ?? 0) === 34
+  );
+}
+
+interface Mp4Box {
+  readonly type: string;
+  readonly payloadStart: number;
+  readonly end: number;
+}
+
+function readMp4Box(bytes: Uint8Array, view: DataView, offset: number, limit: number): Mp4Box | null {
+  if (offset + 8 > limit) return null;
+  let size = view.getUint32(offset, false);
+  const type = readAscii(bytes, offset + 4, 4);
+  let headerSize = 8;
+  if (size === 1) {
+    if (offset + 16 > limit) return null;
+    const high = view.getUint32(offset + 8, false);
+    const low = view.getUint32(offset + 12, false);
+    if (high !== 0) return null;
+    size = low;
+    headerSize = 16;
+  } else if (size === 0) {
+    size = limit - offset;
+  }
+  if (size < headerSize || offset + size > limit) return null;
+  return { type, payloadStart: offset + headerSize, end: offset + size };
+}
+
+function forEachMp4Box(
+  bytes: Uint8Array,
+  view: DataView,
+  start: number,
+  end: number,
+  visit: (box: Mp4Box) => void,
+): boolean {
+  let offset = start;
+  while (offset + 8 <= end) {
+    const box = readMp4Box(bytes, view, offset, end);
+    if (!box) return false;
+    visit(box);
+    offset = box.end;
+  }
+  return offset === end;
+}
+
+/** M4A/MP4 de solo audio: contiene pista de sonido y ninguna de vídeo. */
+function looksLikeM4aAudio(bytes: Uint8Array): boolean {
+  if (bytes.length < 24 || readAscii(bytes, 4, 4) !== 'ftyp') return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let hasAudioTrack = false;
+  let hasVideoTrack = false;
+  let hasMoov = false;
+
+  const visitHandler = (box: Mp4Box): void => {
+    if (box.type !== 'hdlr' || box.payloadStart + 12 > box.end) return;
+    const handler = readAscii(bytes, box.payloadStart + 8, 4);
+    if (handler === 'soun') hasAudioTrack = true;
+    if (handler === 'vide') hasVideoTrack = true;
+  };
+
+  const visitMedia = (box: Mp4Box): void => {
+    if (box.type !== 'mdia') return;
+    forEachMp4Box(bytes, view, box.payloadStart, box.end, visitHandler);
+  };
+
+  const visitTrack = (box: Mp4Box): void => {
+    if (box.type !== 'trak') return;
+    forEachMp4Box(bytes, view, box.payloadStart, box.end, visitMedia);
+  };
+
+  const visitMoov = (box: Mp4Box): void => {
+    if (box.type !== 'moov') return;
+    hasMoov = true;
+    forEachMp4Box(bytes, view, box.payloadStart, box.end, visitTrack);
+  };
+
+  if (!forEachMp4Box(bytes, view, 0, bytes.length, visitMoov)) return false;
+  return hasMoov && hasAudioTrack && !hasVideoTrack;
+}
+
+function detectAudioFormat(bytes: Uint8Array): AudioFormat | null {
+  if (looksLikeFlac(bytes)) return 'flac';
+  if (looksLikeOggAudio(bytes)) return 'ogg';
+  if (looksLikeM4aAudio(bytes)) return 'm4a';
+  if (looksLikeMp3(bytes)) return 'mp3';
+  return null;
+}
+
+function inspectCompressedAudio(format: AudioFormat, sizeBytes: number, fileName: string): InspectionResult {
+  return {
+    ok: true,
+    info: {
+      format,
+      sizeBytes,
+      defaultCategory: 'audio',
+      displayName: nameFromFileName(fileName),
+    },
+  };
+}
+
+function fileTooBig(sizeBytes: number, limitLabel: string): InspectionResult {
+  return {
+    ok: false,
+    error: `El archivo pesa ${formatBytes(sizeBytes)} y supera el límite de ${limitLabel}.`,
+  };
+}
+
 /** Comprueba formato, tamano y estructura basica del archivo antes de importarlo. */
 export function inspectResourceFile(bytes: Uint8Array, fileName: string): InspectionResult {
   if (bytes.length === 0) {
     return { ok: false, error: 'El archivo está vacío.' };
   }
-  if (bytes.length > MAX_IMPORT_BYTES) {
-    return {
-      ok: false,
-      error: `El archivo pesa ${formatBytes(bytes.length)} y supera el límite de ${MAX_IMPORT_BYTES_LABEL}.`,
-    };
+  if (isPngSignature(bytes)) {
+    if (bytes.length > MAX_IMAGE_BYTES) return fileTooBig(bytes.length, MAX_IMAGE_BYTES_LABEL);
+    return inspectPng(bytes, bytes.length, fileName);
   }
-  if (isPngSignature(bytes)) return inspectPng(bytes, bytes.length, fileName);
-  if (isWavSignature(bytes)) return inspectWav(bytes, bytes.length, fileName);
+  if (isWavSignature(bytes)) {
+    if (bytes.length > MAX_AUDIO_BYTES) return fileTooBig(bytes.length, MAX_AUDIO_BYTES_LABEL);
+    return inspectWav(bytes, bytes.length, fileName);
+  }
+  const audioFormat = detectAudioFormat(bytes);
+  if (audioFormat) {
+    if (bytes.length > MAX_AUDIO_BYTES) return fileTooBig(bytes.length, MAX_AUDIO_BYTES_LABEL);
+    return inspectCompressedAudio(audioFormat, bytes.length, fileName);
+  }
   return {
     ok: false,
-    error: 'Formato no admitido. Por ahora solo se pueden importar archivos PNG y WAV.',
+    error: 'Formato no admitido. Se pueden importar imágenes PNG y audio WAV, MP3, OGG, M4A o FLAC.',
   };
 }
 
@@ -260,8 +456,8 @@ export function validateImportMetadata(input: ImportMetadataInput, info: FileIns
 
   if (input.category !== 'audio' && input.category !== 'spritesheet' && input.category !== 'tileset') {
     errors.push('La categoría no es válida.');
-  } else if (info.format === 'wav' && input.category !== 'audio') {
-    errors.push('Los archivos WAV deben pertenecer a la categoría Audio.');
+  } else if (isAudioFormat(info.format) && input.category !== 'audio') {
+    errors.push('Los archivos de audio deben pertenecer a la categoría Audio.');
   } else if (info.format === 'png' && input.category === 'audio') {
     errors.push('Los archivos PNG deben pertenecer a Personajes o Tilesets.');
   }
@@ -371,7 +567,7 @@ export function parseImportedRecord(value: unknown): ImportedResourceRecord | nu
 
   if (
     durationSeconds !== undefined &&
-    (!isPositiveFiniteNumber(durationSeconds) || durationSeconds > MAX_WAV_SECONDS)
+    (!isPositiveFiniteNumber(durationSeconds) || durationSeconds > MAX_AUDIO_SECONDS)
   ) {
     return null;
   }

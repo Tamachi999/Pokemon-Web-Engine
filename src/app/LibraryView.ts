@@ -1,15 +1,21 @@
 // Vista de la biblioteca de recursos (Fase 2). Solo DOM: no conoce Phaser.
 // Modos: lista (busqueda, filtros, favoritos, miniaturas), detalle (vista previa,
-// metadatos, uso en el proyecto) e importacion (PNG/WAV con metadatos).
+// metadatos, uso en el proyecto) e importacion (PNG y audio con metadatos).
 
-import type { ResourceCategory } from '../assets/library';
+import {
+  formatMimeType,
+  isAudioFormat,
+  type ResourceCategory,
+  type ResourceFormat,
+} from '../assets/library';
 import { categoryLabel } from '../library/catalog';
 import type { FavoritesStore } from '../library/favorites';
 import {
   ACCEPTED_IMPORT_ACCEPT,
+  MAX_AUDIO_BYTES,
+  MAX_AUDIO_BYTES_LABEL,
+  MAX_AUDIO_SECONDS,
   MAX_DESCRIPTION_LENGTH,
-  MAX_IMPORT_BYTES,
-  MAX_IMPORT_BYTES_LABEL,
   MAX_NAME_LENGTH,
   formatBytes,
   inspectResourceFile,
@@ -53,6 +59,7 @@ interface ImportDraft {
   readonly info: FileInspection;
   readonly imageUrl: string | null;
   readonly thumbnailDataUrl: string | null;
+  readonly durationSeconds?: number;
 }
 
 export interface LibraryViewOptions {
@@ -112,6 +119,38 @@ function copyBytes(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   return copy;
 }
 
+/**
+ * Comprueba en el navegador que un audio se puede decodificar y obtiene su duración.
+ * La validación pura de archivos comprimidos no puede medir la duración sin decodificar.
+ */
+function probeAudioMetadata(
+  url: string,
+): Promise<{ readonly ok: true; readonly durationSeconds?: number } | { readonly ok: false }> {
+  return new Promise((resolve) => {
+    const audio = document.createElement('audio');
+    let settled = false;
+    const finish = (result: { readonly ok: true; readonly durationSeconds?: number } | { readonly ok: false }): void => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      audio.removeAttribute('src');
+      resolve(result);
+    };
+    const timer = window.setTimeout(() => finish({ ok: false }), 8000);
+    audio.preload = 'metadata';
+    audio.addEventListener('loadedmetadata', () => {
+      const duration =
+        Number.isFinite(audio.duration) && audio.duration > 0
+          ? Math.round(audio.duration * 100) / 100
+          : undefined;
+      finish(duration !== undefined ? { ok: true, durationSeconds: duration } : { ok: true });
+    });
+    audio.addEventListener('error', () => finish({ ok: false }));
+    audio.src = url;
+    audio.load();
+  });
+}
+
 function formatDuration(seconds: number): string {
   if (seconds >= 60) {
     const minutes = Math.floor(seconds / 60);
@@ -139,11 +178,11 @@ function formatSummary(item: LibraryItem): string {
     return `PNG${size}`;
   }
   const duration = item.durationSeconds !== undefined ? ` · ${formatDuration(item.durationSeconds)}` : '';
-  return `WAV${duration}`;
+  return `${item.format.toUpperCase()}${duration}`;
 }
 
-function categoryOptionsForFormat(format: 'png' | 'wav'): { value: ResourceCategory; label: string }[] {
-  if (format === 'wav') return [{ value: 'audio', label: categoryLabel('audio') }];
+function categoryOptionsForFormat(format: ResourceFormat): { value: ResourceCategory; label: string }[] {
+  if (isAudioFormat(format)) return [{ value: 'audio', label: categoryLabel('audio') }];
   return [
     { value: 'spritesheet', label: categoryLabel('spritesheet') },
     { value: 'tileset', label: categoryLabel('tileset') },
@@ -796,7 +835,7 @@ export class LibraryView {
   private renderImportIntro(): void {
     const fileInput = el('input', {
       class: 'lib-file-input',
-      attrs: { type: 'file', accept: ACCEPTED_IMPORT_ACCEPT, 'aria-label': 'Elegir archivo PNG o WAV' },
+      attrs: { type: 'file', accept: ACCEPTED_IMPORT_ACCEPT, 'aria-label': 'Elegir archivo de imagen o audio' },
     });
     const statusEl = el('p', {
       class: 'lib-status',
@@ -813,7 +852,7 @@ export class LibraryView {
       el('h2', { class: 'lib-detail-title', text: 'Importar recurso' }),
       el('p', {
         class: 'lib-detail-desc',
-        text: 'Añade un archivo a la biblioteca. Formatos admitidos: PNG (spritesheets de 48×64 o tilesets de 64×32 para usar en el juego, u otras imágenes de hasta 1024×1024 px) y WAV PCM de 16 bits (hasta 2 MB y 120 s).',
+        text: 'Añade un archivo a la biblioteca. Formatos admitidos: PNG (spritesheets de 48×64 o tilesets de 64×32 para usar en el juego, u otras imágenes de hasta 1024×1024 px y 2 MB) y audio WAV, MP3, OGG, M4A o FLAC (hasta 24 MB y 120 s).',
       }),
       field('Archivo', fileInput, 'Se comprobarán el formato, el tamaño y que no sea un duplicado.'),
       el('p', {
@@ -829,10 +868,10 @@ export class LibraryView {
     this.discardImportDraft();
     const status = this.importStatus();
 
-    if (file.size > MAX_IMPORT_BYTES) {
+    if (file.size > MAX_AUDIO_BYTES) {
       this.setStatusElement(
         status,
-        `El archivo pesa ${formatBytes(file.size)} y supera el límite de ${MAX_IMPORT_BYTES_LABEL}.`,
+        `El archivo pesa ${formatBytes(file.size)} y supera el límite de ${MAX_AUDIO_BYTES_LABEL}.`,
         'error',
       );
       return;
@@ -854,6 +893,7 @@ export class LibraryView {
 
     let imageUrl: string | null = null;
     let thumbnailDataUrl: string | null = null;
+    let durationSeconds: number | undefined;
     if (inspection.info.format === 'png') {
       const blob = new Blob([copyBytes(bytes)], { type: 'image/png' });
       imageUrl = URL.createObjectURL(blob);
@@ -862,9 +902,42 @@ export class LibraryView {
         inspection.info.dimensions?.width ?? 0,
         inspection.info.dimensions?.height ?? 0,
       ).catch(() => null);
+    } else {
+      const blob = new Blob([copyBytes(bytes)], { type: formatMimeType(inspection.info.format) });
+      const probeUrl = URL.createObjectURL(blob);
+      const probe = await probeAudioMetadata(probeUrl);
+      try {
+        URL.revokeObjectURL(probeUrl);
+      } catch {
+        // La URL temporal ya no es valida.
+      }
+      if (!probe.ok) {
+        this.setStatusElement(
+          status,
+          'El navegador no pudo leer este audio. Prueba con otro archivo WAV, MP3, OGG, M4A o FLAC.',
+          'error',
+        );
+        return;
+      }
+      durationSeconds = inspection.info.durationSeconds ?? probe.durationSeconds;
+      if (durationSeconds !== undefined && durationSeconds > MAX_AUDIO_SECONDS) {
+        this.setStatusElement(
+          status,
+          `El audio dura ${durationSeconds.toFixed(1)} s y supera el máximo de ${MAX_AUDIO_SECONDS} s.`,
+          'error',
+        );
+        return;
+      }
     }
 
-    this.importDraft = { bytes, fileName: file.name, info: inspection.info, imageUrl, thumbnailDataUrl };
+    this.importDraft = {
+      bytes,
+      fileName: file.name,
+      info: inspection.info,
+      imageUrl,
+      thumbnailDataUrl,
+      ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+    };
     this.renderImportForm();
   }
 
@@ -900,7 +973,14 @@ export class LibraryView {
             'div',
             { class: 'lib-preview lib-preview-audio' },
             el('span', { class: 'lib-preview-wave lib-thumb-fallback', text: '♪', attrs: { 'aria-hidden': 'true' } }),
-            el('span', { class: 'lib-audio-hint', text: `Audio WAV · ${formatDuration(info.durationSeconds ?? 0)}` }),
+            el('span', {
+              class: 'lib-audio-hint',
+              text: `Audio ${info.format.toUpperCase()}${
+                (draft.durationSeconds ?? info.durationSeconds) !== undefined
+                  ? ` · ${formatDuration(draft.durationSeconds ?? info.durationSeconds ?? 0)}`
+                  : ''
+              }`,
+            }),
           );
 
     const submitButton = el('button', {
@@ -957,6 +1037,7 @@ export class LibraryView {
       fileName: draft.fileName,
       metadata,
       thumbnailDataUrl: draft.thumbnailDataUrl,
+      ...(draft.durationSeconds !== undefined ? { durationSeconds: draft.durationSeconds } : {}),
     });
 
     if (!outcome.ok) {

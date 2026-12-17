@@ -39,12 +39,12 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 - [x] Miniaturas. (`public/assets/thumbs/*.png` 128×128 generadas; miniaturas canvas para PNG importados e icono para WAV)
 - [x] Carga bajo demanda. (tarjetas con miniatura ligera; imagen/audio completos solo en detalle o al pulsar "Escuchar")
 - [x] Recursos iniciales. (6 recursos originales con versión y etiquetas)
-- [x] Importación básica. (PNG ≤ 1024×1024 y WAV PCM 16 bits ≤ 120 s; máx. 2 MB; duplicados por SHA-256; persistencia IndexedDB con respaldo en memoria)
+- [x] Importación básica. (PNG ≤ 1024×1024 y máx. 2 MB; audio WAV/MP3/OGG/M4A/FLAC ≤ 120 s y máx. 24 MB con comprobación de reproducción en navegador; duplicados por SHA-256; persistencia IndexedDB con respaldo en memoria)
 - [x] Metadatos. (formulario con nombre, categoría, etiquetas y descripción; detalle con metadatos)
 - [x] Uso en un proyecto. (aplicar música, sprite del protagonista o tileset desde la biblioteca; persiste en IndexedDB; restaurar proyecto original)
 
 **Aceptación:** usuario encuentra, previsualiza e importa un recurso y lo utiliza en un proyecto.  
-**Estado:** IMPLEMENTADO (2026-12-16). Evidencia: `npm run typecheck` sin errores; `npm test` 10 archivos / 109 pruebas en verde (incluye SHA-256, validación PNG/WAV real, deduplicación, overrides y servicio de biblioteca); `npm run build` correcto; `vite preview` sirve index, bundle, recurso y miniatura (200). **Verificación pendiente:** probar manualmente en el móvil el flujo completo (pestañas, búsqueda/filtros/favoritos, importar PNG y WAV, persistencia tras recargar, aplicar música/sprite/tileset y restaurar) porque Termux no tiene navegador automatizable.
+**Estado:** IMPLEMENTADO (2026-12-16). Evidencia: `npm run typecheck` sin errores; `npm test` 10 archivos / 116 pruebas en verde (incluye SHA-256, validación PNG/audio real y sintética, deduplicación, overrides y servicio de biblioteca); `npm run build` correcto; `vite preview` sirve index, bundle, recurso y miniatura (200). **Verificación pendiente:** probar manualmente en el móvil el flujo completo (pestañas, búsqueda/filtros/favoritos, importar PNG y audio WAV/MP3/OGG/M4A/FLAC, persistencia tras recargar, aplicar música/sprite/tileset y restaurar) porque Termux no tiene navegador automatizable.
 
 ## Fase 3 — Editor de mapas
 - [ ] Cuadrícula y zoom.

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { findResource } from '../../src/assets/library';
+import { findResource, formatMimeType, isAudioFormat } from '../../src/assets/library';
 import { LibraryService } from '../../src/library/libraryService';
 import type { ImportedResourceRecord } from '../../src/library/model';
 import {
@@ -41,6 +41,71 @@ function patched(bytes: Uint8Array, edits: Record<number, number>): Uint8Array {
   const copy = new Uint8Array(bytes);
   for (const [offset, value] of Object.entries(edits)) copy[Number(offset)] = value;
   return copy;
+}
+
+function ascii(text: string): Uint8Array {
+  return new TextEncoder().encode(text);
+}
+
+function concatBytes(...parts: readonly Uint8Array[]): Uint8Array {
+  const total = parts.reduce((sum, part) => sum + part.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+function mp4Box(type: string, ...payload: readonly Uint8Array[]): Uint8Array {
+  const body = concatBytes(...payload);
+  const out = new Uint8Array(8 + body.length);
+  new DataView(out.buffer).setUint32(0, out.length, false);
+  out.set(ascii(type), 4);
+  out.set(body, 8);
+  return out;
+}
+
+function mp4AudioFile(handlers: readonly string[]): Uint8Array {
+  const tracks = handlers.map((handler) => {
+    const hdlr = new Uint8Array(20);
+    hdlr.set(ascii(handler), 8);
+    return mp4Box('trak', mp4Box('mdia', mp4Box('hdlr', hdlr)));
+  });
+  const ftyp = new Uint8Array(12);
+  ftyp.set(ascii('M4A '), 0);
+  return concatBytes(mp4Box('ftyp', ftyp), mp4Box('moov', ...tracks));
+}
+
+function mp3Frame(): Uint8Array {
+  const frame = new Uint8Array(417);
+  frame.set([0xff, 0xfb, 0x90, 0x00]);
+  return frame;
+}
+
+function extensibleWav(bitsPerSample: number, sampleRate: number): Uint8Array {
+  const dataBytes = 4000;
+  const out = new Uint8Array(68 + dataBytes);
+  const view = new DataView(out.buffer);
+  out.set(ascii('RIFF'), 0);
+  view.setUint32(4, 60 + dataBytes, true);
+  out.set(ascii('WAVE'), 8);
+  out.set(ascii('fmt '), 12);
+  view.setUint32(16, 40, true);
+  view.setUint16(20, 0xfffe, true); // WAVE_FORMAT_EXTENSIBLE
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, bitsPerSample, true);
+  view.setUint16(36, 22, true); // cbSize
+  view.setUint16(38, bitsPerSample, true);
+  view.setUint32(40, 0, true);
+  view.setUint16(44, 1, true); // subformato PCM
+  out.set(ascii('data'), 60);
+  view.setUint32(64, dataBytes, true);
+  return out;
 }
 
 describe('inspectResourceFile', () => {
@@ -88,14 +153,21 @@ describe('inspectResourceFile', () => {
       error: 'El archivo está vacío.',
     });
 
-    const huge = new Uint8Array(2 * 1024 * 1024 + 1);
-    const tooBig = inspectResourceFile(huge, 'enorme.png');
+    const hugePng = new Uint8Array(2 * 1024 * 1024 + 1);
+    hugePng.set(THUMB_BYTES.subarray(0, 33));
+    const tooBig = inspectResourceFile(hugePng, 'enorme.png');
     expect(tooBig.ok).toBe(false);
     if (!tooBig.ok) expect(tooBig.error).toMatch(/supera el límite de 2 MB/);
 
+    const hugeAudio = new Uint8Array(24 * 1024 * 1024 + 1);
+    hugeAudio.set(mp3Frame().subarray(0, 4));
+    const tooBigAudio = inspectResourceFile(hugeAudio, 'enorme.mp3');
+    expect(tooBigAudio.ok).toBe(false);
+    if (!tooBigAudio.ok) expect(tooBigAudio.error).toMatch(/supera el límite de 24 MB/);
+
     const gif = inspectResourceFile(new TextEncoder().encode('GIF89a contenido'), 'animacion.gif');
     expect(gif.ok).toBe(false);
-    if (!gif.ok) expect(gif.error).toMatch(/solo se pueden importar archivos PNG y WAV/);
+    if (!gif.ok) expect(gif.error).toMatch(/Se pueden importar imágenes PNG y audio WAV, MP3, OGG, M4A o FLAC/);
   });
 
   it('rechaza PNG corruptos o con dimensiones excesivas', () => {
@@ -113,17 +185,35 @@ describe('inspectResourceFile', () => {
     expect(inspectResourceFile(zeroPng, 'cero.png').ok).toBe(false);
   });
 
-  it('rechaza WAV que no sean PCM de 16 bits con uno o dos canales', () => {
+  it('acepta WAV PCM de 8, 16, 24 y 32 bits, coma flotante y WAVE_FORMAT_EXTENSIBLE', () => {
     // encabezado WAV: fmt en offset 12, datos en body=20; audioFormat en 20, canales en 22, bits en 34
-    const floatWav = patched(WAV_BYTES, { 20: 3 });
-    const notPcm = inspectResourceFile(floatWav, 'float.wav');
-    expect(notPcm.ok).toBe(false);
-    if (!notPcm.ok) expect(notPcm.error).toMatch(/PCM sin comprimir/);
+    for (const bits of [8, 24, 32]) {
+      const result = inspectResourceFile(patched(WAV_BYTES, { 34: bits }), `${bits}bits.wav`);
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.info.format).toBe('wav');
+    }
+    const float32 = inspectResourceFile(patched(WAV_BYTES, { 20: 3, 34: 32 }), 'float.wav');
+    expect(float32.ok).toBe(true);
+    if (float32.ok) expect(float32.info.durationSeconds).toBeCloseTo(4, 1);
 
-    const eightBits = patched(WAV_BYTES, { 34: 8 });
-    const not16 = inspectResourceFile(eightBits, '8bits.wav');
-    expect(not16.ok).toBe(false);
-    if (!not16.ok) expect(not16.error).toMatch(/16 bits/);
+    const extensible = inspectResourceFile(extensibleWav(16, 8000), 'extensible.wav');
+    expect(extensible.ok).toBe(true);
+    if (extensible.ok) expect(extensible.info.format).toBe('wav');
+  });
+
+  it('rechaza WAV comprimidos, con canales no admitidos, profundidad rara o truncados', () => {
+    const compressed = patched(WAV_BYTES, { 20: 2 });
+    const notPcm = inspectResourceFile(compressed, 'adpcm.wav');
+    expect(notPcm.ok).toBe(false);
+    if (!notPcm.ok) expect(notPcm.error).toMatch(/PCM o de coma flotante/);
+
+    const float16 = patched(WAV_BYTES, { 20: 3 });
+    const notFloat32 = inspectResourceFile(float16, 'float16.wav');
+    expect(notFloat32.ok).toBe(false);
+    if (!notFloat32.ok) expect(notFloat32.error).toMatch(/Profundidad no admitida/);
+
+    const twelveBits = patched(WAV_BYTES, { 34: 12 });
+    expect(inspectResourceFile(twelveBits, '12bits.wav').ok).toBe(false);
 
     const manyChannels = patched(WAV_BYTES, { 22: 6 });
     const badChannels = inspectResourceFile(manyChannels, 'canales.wav');
@@ -132,6 +222,80 @@ describe('inspectResourceFile', () => {
 
     const truncated = inspectResourceFile(WAV_BYTES.subarray(0, 30), 'corto.wav');
     expect(truncated.ok).toBe(false);
+  });
+
+  it('reconoce MP3 con y sin etiqueta ID3', () => {
+    const plain = inspectResourceFile(mp3Frame(), 'tono.mp3');
+    expect(plain.ok).toBe(true);
+    if (plain.ok) {
+      expect(plain.info.format).toBe('mp3');
+      expect(plain.info.defaultCategory).toBe('audio');
+      expect(plain.info.durationSeconds).toBeUndefined();
+      expect(plain.info.displayName).toBe('Tono');
+    }
+
+    const tagged = new Uint8Array(10 + 10 + 417);
+    tagged.set(ascii('ID3'), 0);
+    tagged[3] = 3;
+    tagged[9] = 10; // tamano synchsafe 10
+    tagged.set(mp3Frame(), 20);
+    const withTag = inspectResourceFile(tagged, 'con-etiqueta.mp3');
+    expect(withTag.ok).toBe(true);
+    if (withTag.ok) expect(withTag.info.format).toBe('mp3');
+
+    const id3Only = new Uint8Array(20);
+    id3Only.set(ascii('ID3'), 0);
+    expect(inspectResourceFile(id3Only, 'roto.mp3').ok).toBe(false);
+  });
+
+  it('reconoce OGG Vorbis/Opus, FLAC y M4A de solo audio', () => {
+    const ogg = new Uint8Array(64);
+    ogg.set(ascii('OggS'), 0);
+    ogg.set(ascii('vorbis'), 29);
+    const vorbis = inspectResourceFile(ogg, 'tema.ogg');
+    expect(vorbis.ok).toBe(true);
+    if (vorbis.ok) expect(vorbis.info.format).toBe('ogg');
+
+    const opus = new Uint8Array(64);
+    opus.set(ascii('OggS'), 0);
+    opus.set(ascii('OpusHead'), 28);
+    const opusResult = inspectResourceFile(opus, 'voz.opus');
+    expect(opusResult.ok).toBe(true);
+    if (opusResult.ok) expect(opusResult.info.format).toBe('ogg');
+
+    const oggVideo = new Uint8Array(64);
+    oggVideo.set(ascii('OggS'), 0);
+    oggVideo.set(ascii('theora'), 29);
+    expect(inspectResourceFile(oggVideo, 'video.ogv').ok).toBe(false);
+
+    const flac = new Uint8Array(42);
+    flac.set(ascii('fLaC'), 0);
+    flac[4] = 0x80;
+    flac[7] = 34;
+    const flacResult = inspectResourceFile(flac, 'tema.flac');
+    expect(flacResult.ok).toBe(true);
+    if (flacResult.ok) expect(flacResult.info.format).toBe('flac');
+
+    const m4a = inspectResourceFile(mp4AudioFile(['soun']), 'tema.m4a');
+    expect(m4a.ok).toBe(true);
+    if (m4a.ok) expect(m4a.info.format).toBe('m4a');
+
+    const videoWithAudio = inspectResourceFile(mp4AudioFile(['vide', 'soun']), 'video.mp4');
+    expect(videoWithAudio.ok).toBe(false);
+    const noAudio = inspectResourceFile(mp4AudioFile([]), 'vacio.m4a');
+    expect(noAudio.ok).toBe(false);
+    const truncatedM4a = inspectResourceFile(mp4AudioFile(['soun']).subarray(0, 20), 'roto.m4a');
+    expect(truncatedM4a.ok).toBe(false);
+  });
+
+  it('clasifica formatos de audio y asigna su tipo MIME', () => {
+    expect(isAudioFormat('png')).toBe(false);
+    expect(isAudioFormat('mp3')).toBe(true);
+    expect(formatMimeType('png')).toBe('image/png');
+    expect(formatMimeType('mp3')).toBe('audio/mpeg');
+    expect(formatMimeType('ogg')).toBe('audio/ogg');
+    expect(formatMimeType('m4a')).toBe('audio/mp4');
+    expect(formatMimeType('flac')).toBe('audio/flac');
   });
 
   it('rechaza WAV con duracion superior a 120 s', () => {
@@ -217,7 +381,16 @@ describe('validateImportMetadata', () => {
   it('rechaza combinaciones de formato y categoria incoherentes', () => {
     const wavAsSprite = validateImportMetadata(validMetadata({ category: 'spritesheet', name: 'Tema' }), wavInfo);
     expect(wavAsSprite.ok).toBe(false);
-    if (!wavAsSprite.ok) expect(wavAsSprite.errors).toContain('Los archivos WAV deben pertenecer a la categoría Audio.');
+    if (!wavAsSprite.ok) expect(wavAsSprite.errors).toContain('Los archivos de audio deben pertenecer a la categoría Audio.');
+
+    const mp3Info = (() => {
+      const result = inspectResourceFile(mp3Frame(), 'tono.mp3');
+      if (!result.ok) throw new Error('el mp3 de prueba deberia ser valido');
+      return result.info;
+    })();
+    const mp3AsSprite = validateImportMetadata(validMetadata({ category: 'spritesheet', name: 'Tono' }), mp3Info);
+    expect(mp3AsSprite.ok).toBe(false);
+    if (!mp3AsSprite.ok) expect(mp3AsSprite.errors).toContain('Los archivos de audio deben pertenecer a la categoría Audio.');
 
     const pngAsAudio = validateImportMetadata(validMetadata({ category: 'audio' }), heroInfo);
     expect(pngAsAudio.ok).toBe(false);
@@ -288,6 +461,22 @@ describe('parseImportedRecord', () => {
     expect('attribution' in (parsed ?? {})).toBe(false);
   });
 
+  it('acepta registros de audio importado sin dimensiones', () => {
+    const record: ImportedResourceRecord = {
+      ...baseRecord(),
+      category: 'audio',
+      format: 'mp3',
+      dimensions: undefined,
+      durationSeconds: 3,
+      blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mpeg' }),
+    };
+    const parsed = parseImportedRecord(record);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.format).toBe('mp3');
+    expect(parsed?.durationSeconds).toBe(3);
+    expect(parsed?.dimensions).toBeUndefined();
+  });
+
   it('rechaza registros manipulados o incompletos', () => {
     expect(parseImportedRecord(null)).toBeNull();
     expect(parseImportedRecord('texto')).toBeNull();
@@ -348,6 +537,54 @@ describe('LibraryService', () => {
     expect(stored).toHaveLength(1);
     expect(stored[0]?.blob.size).toBe(HERO_BYTES.byteLength);
     expect(stored[0]?.format).toBe('png');
+  });
+
+  it('importa audio comprimido con la duracion medida por el navegador', async () => {
+    const { store, service } = createService();
+    await service.init();
+
+    const outcome = await service.importResource({
+      bytes: mp3Frame(),
+      fileName: 'tono.mp3',
+      metadata: validMetadata({ name: 'Tono', category: 'audio', tagsInput: 'efecto' }),
+      thumbnailDataUrl: null,
+      durationSeconds: 1.256,
+    });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.item.format).toBe('mp3');
+    expect(outcome.item.category).toBe('audio');
+    expect(outcome.item.durationSeconds).toBe(1.26);
+    expect(outcome.item.dimensions).toBeUndefined();
+    const stored = await store.list();
+    expect(stored[0]?.blob.type).toBe('audio/mpeg');
+    expect(stored[0]?.durationSeconds).toBe(1.26);
+
+    const tooLong = await service.importResource({
+      bytes: mp4AudioFile(['soun']),
+      fileName: 'largo.m4a',
+      metadata: validMetadata({ name: 'Largo', category: 'audio' }),
+      thumbnailDataUrl: null,
+      durationSeconds: 121,
+    });
+    expect(tooLong.ok).toBe(false);
+    if (!tooLong.ok) expect(tooLong.errors[0]).toMatch(/supera el máximo de 120 s/);
+
+    const invalidDuration = await service.importResource({
+      bytes: (() => {
+        const flac = new Uint8Array(42);
+        flac.set(ascii('fLaC'), 0);
+        flac[4] = 0x80;
+        flac[7] = 34;
+        return flac;
+      })(),
+      fileName: 'raro.flac',
+      metadata: validMetadata({ name: 'Raro', category: 'audio' }),
+      thumbnailDataUrl: null,
+      durationSeconds: 0,
+    });
+    expect(invalidDuration.ok).toBe(false);
+    if (!invalidDuration.ok) expect(invalidDuration.errors).toEqual(['La duración del audio no es válida.']);
   });
 
   it('rechaza duplicados importados y duplicados de recursos incluidos', async () => {

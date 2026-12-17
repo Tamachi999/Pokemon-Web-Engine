@@ -3,8 +3,23 @@
 
 export type ResourceCategory = 'tileset' | 'spritesheet' | 'audio';
 
-export type ResourceFormat = 'png' | 'wav';
+export type ResourceFormat = 'png' | 'wav' | 'mp3' | 'ogg' | 'm4a' | 'flac';
 
+export type AudioFormat = Exclude<ResourceFormat, 'png'>;
+
+export function isAudioFormat(format: ResourceFormat): format is AudioFormat {
+  return format !== 'png';
+}
+
+/** Tipo MIME con el que se crea el Blob de un recurso importado. */
+export function formatMimeType(format: ResourceFormat): string {
+  if (format === 'png') return 'image/png';
+  if (format === 'wav') return 'audio/wav';
+  if (format === 'mp3') return 'audio/mpeg';
+  if (format === 'ogg') return 'audio/ogg';
+  if (format === 'm4a') return 'audio/mp4';
+  return 'audio/flac';
+}
 
 export interface ResourceDimensions {
   readonly width: number;

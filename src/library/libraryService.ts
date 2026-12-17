@@ -2,7 +2,7 @@
 // guarda importaciones, detecta duplicados por SHA-256 y persiste los ajustes
 // del proyecto (musica, sprite del protagonista, tileset).
 
-import { RESOURCE_LIBRARY } from '../assets/library';
+import { RESOURCE_LIBRARY, formatMimeType, isAudioFormat } from '../assets/library';
 import {
   EMPTY_OVERRIDES,
   isEmptyOverrides,
@@ -12,6 +12,7 @@ import {
 import { builtinLibraryItems, toImportedItem } from './catalog';
 import { IMPORTED_RESOURCE_VERSION, type ImportedResourceRecord, type LibraryItem } from './model';
 import {
+  MAX_AUDIO_SECONDS,
   createImportedId,
   inspectResourceFile,
   validateImportMetadata,
@@ -26,6 +27,8 @@ export interface ImportRequest {
   readonly metadata: ImportMetadataInput;
   /** Miniatura 128x128 en data URL PNG generada por la capa de navegador. */
   readonly thumbnailDataUrl: string | null;
+  /** Duracion medida por el navegador para audios comprimidos (WAV la calcula el inspector). */
+  readonly durationSeconds?: number;
   /** Fecha ISO de importacion (inyectable en pruebas). */
   readonly now?: string;
 }
@@ -46,9 +49,7 @@ export interface LibraryServiceOptions {
   readonly fallbackStore?: LibraryStore;
 }
 
-function mimeForFormat(format: 'png' | 'wav'): string {
-  return format === 'png' ? 'image/png' : 'audio/wav';
-}
+
 
 export class LibraryService {
   private store: LibraryStore;
@@ -118,6 +119,23 @@ export class LibraryService {
     if (!metadataResult.ok) return { ok: false, errors: metadataResult.errors };
     const metadata = metadataResult.metadata;
 
+    let durationSeconds = inspection.info.durationSeconds;
+    if (durationSeconds === undefined && isAudioFormat(inspection.info.format)) {
+      const measured = request.durationSeconds;
+      if (measured !== undefined) {
+        if (typeof measured !== 'number' || !Number.isFinite(measured) || measured <= 0) {
+          return { ok: false, errors: ['La duración del audio no es válida.'] };
+        }
+        if (measured > MAX_AUDIO_SECONDS) {
+          return {
+            ok: false,
+            errors: [`El audio dura ${measured.toFixed(1)} s y supera el máximo de ${MAX_AUDIO_SECONDS} s.`],
+          };
+        }
+        durationSeconds = Math.round(measured * 100) / 100;
+      }
+    }
+
     const sha256 = sha256Hex(request.bytes);
     const duplicate = await this.findDuplicate(sha256);
     if (duplicate) {
@@ -139,12 +157,12 @@ export class LibraryService {
       format: inspection.info.format,
       version: IMPORTED_RESOURCE_VERSION,
       ...(inspection.info.dimensions ? { dimensions: inspection.info.dimensions } : {}),
-      ...(inspection.info.durationSeconds !== undefined ? { durationSeconds: inspection.info.durationSeconds } : {}),
+      ...(durationSeconds !== undefined ? { durationSeconds } : {}),
       sizeBytes: request.bytes.byteLength,
       sha256,
       importedAt,
       thumbnailDataUrl: request.thumbnailDataUrl,
-      blob: new Blob([blobBytes], { type: mimeForFormat(inspection.info.format) }),
+      blob: new Blob([blobBytes], { type: formatMimeType(inspection.info.format) }),
     };
 
     try {

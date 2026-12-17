@@ -114,7 +114,7 @@ src/
 │   ├── catalog.ts          catálogo común incluidos + importados
 │   ├── query.ts            normalización, etiquetas, búsqueda y filtros puros
 │   ├── sha256.ts           SHA-256 puro en JS (sin Web Crypto)
-│   ├── importResource.ts   inspección PNG/WAV, validación de metadatos, IDs y parseo de registros
+│   ├── importResource.ts   inspección PNG/audio (WAV, MP3, OGG, M4A, FLAC), metadatos, IDs y parseo de registros
 │   ├── stores.ts           contratos de almacén y MemoryLibraryStore
 │   ├── indexedDbStore.ts   LibraryStore sobre IndexedDB ("pokemon-rpg-studio" v1)
 │   ├── favorites.ts        favoritos en localStorage (preferencia de UI)
@@ -146,7 +146,7 @@ Reglas respetadas:
 
 1. `StudioApp.start()` abre la biblioteca (`LibraryService.init()`): lista de importados y ajustes del proyecto desde IndexedDB; si el almacén falla, usa `MemoryLibraryStore` para la sesión y muestra un aviso.
 2. `LibraryView` consulta `LibraryService.items` (incluidos + importados) y filtra en memoria con `filterLibraryItems`. Las tarjetas cargan solo miniaturas; el detalle carga la imagen completa o crea el `Audio` al pulsar "Escuchar".
-3. Importar: se lee el archivo como bytes, se inspecciona la firma/formato, se validan los metadatos, se calcula SHA-256 para evitar duplicados (incluidos e importados) y se guarda el registro con su `Blob` en IndexedDB. El PNG obtiene miniatura con canvas; el WAV usa icono de respaldo.
+3. Importar: se lee el archivo como bytes, se inspecciona la firma/formato, se validan los metadatos, se calcula SHA-256 para evitar duplicados (incluidos e importados) y se guarda el registro con su `Blob` en IndexedDB. El PNG obtiene miniatura con canvas; los audios se comprueban con un elemento `Audio` (decodificación y duración) y usan un icono de respaldo.
 4. Usar en el proyecto: `LibraryView` construye `ProjectOverrides` y llama a `StudioApp.applyLibraryOverrides()`. El servicio persiste los ajustes en IndexedDB; se aplican sobre el proyecto base con `applyProjectOverrides`, se toma el snapshot actual del juego y se vuelve a montar Phaser con ese guardado. `collectProjectResourceIds` + `ResourceResolver` cargan los recursos efectivos (incluidos o blob URLs de importados).
 5. La pestaña activa controla el juego: en Biblioteca se desactiva la entrada y se pausa la música (`setInputEnabled(false)`), y se retiran las capturas de teclado para poder escribir en el buscador y los formularios.
 6. Eliminar un importado solo se permite si ningún ajuste del proyecto lo usa; también se borra de favoritos y se revoca su blob URL.
