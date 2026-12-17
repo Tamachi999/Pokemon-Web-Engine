@@ -475,7 +475,7 @@ describe('salida por conexiones', () => {
   });
 });
 
-describe('migracion de formato v1 a v2', () => {
+describe('migracion de formato v1 a v3', () => {
   it('parseProject anade connections vacias a proyectos v1 y los valida', () => {
     const current = createSampleProject();
     const legacy = structuredClone(current) as unknown as Record<string, unknown> & {
@@ -483,10 +483,16 @@ describe('migracion de formato v1 a v2', () => {
     };
     legacy.formatVersion = 1;
     delete legacy.maps[0]!.connections;
+    delete legacy.maps[0]!.encounters;
+    for (const key of ['creatureTypes', 'moves', 'creatures', 'items', 'shops', 'quests', 'economy']) {
+      delete legacy[key];
+    }
     const result = parseProject(legacy);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.project.formatVersion).toBe(2);
+    expect(result.project.formatVersion).toBe(3);
+    expect(result.project.creatures).toEqual([]);
+    expect(result.project.economy).toEqual({ startingMoney: 0, currencyName: 'monedas' });
     expect(result.project.maps[0]?.connections).toEqual([]);
     expect(validateProject(legacy).ok).toBe(false);
   });

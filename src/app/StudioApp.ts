@@ -35,11 +35,12 @@ import { MapEditorView } from './MapEditorView';
 import { PixelEditorView, type PixelSaveDraft } from './PixelEditorView';
 import { AnimationEditorView } from './AnimationEditorView';
 import { AudioEditorView } from './AudioEditorView';
+import { CreatureEditorView } from './CreatureEditorView';
 import { formatBytes, inspectResourceFile, slugifyResourceName, validateImportMetadata } from '../library/importResource';
 import { createProjectBundle, parseProjectBundle, serializeProjectBundle } from '../library/projectBundle';
 import { RESOURCE_LIBRARY } from '../assets/library';
 
-type StudioView = 'game' | 'map' | 'library' | 'pixel' | 'sprite' | 'tileset' | 'animation' | 'audio';
+type StudioView = 'game' | 'map' | 'library' | 'pixel' | 'sprite' | 'tileset' | 'animation' | 'audio' | 'creatures';
 type DrawerPanel = 'hierarchy' | 'inspector' | 'console';
 type ConsoleTab = 'resources' | 'log';
 type LogTone = 'info' | 'ok' | 'error';
@@ -85,7 +86,7 @@ const APP_TEMPLATE = `
       <div class="brand">
         <span class="brand-dot" aria-hidden="true"></span>
         <span class="brand-name">Pokémon RPG Studio</span>
-        <span class="badge">Fase 4 · Espacio de trabajo</span>
+        <span class="badge">Fase 5 · Sistemas RPG</span>
       </div>
       <nav class="view-tabs" role="tablist" aria-label="Secciones del estudio">
         <button type="button" class="tab is-active" data-view="game" role="tab" aria-selected="true">Jugar</button>
@@ -96,6 +97,7 @@ const APP_TEMPLATE = `
         <button type="button" class="tab" data-view="tileset" role="tab" aria-selected="false">Tileset</button>
         <button type="button" class="tab" data-view="animation" role="tab" aria-selected="false">Animación</button>
         <button type="button" class="tab" data-view="audio" role="tab" aria-selected="false">Audio</button>
+        <button type="button" class="tab" data-view="creatures" role="tab" aria-selected="false">Criaturas</button>
       </nav>
       <div class="workspace-panel-toggles" role="group" aria-label="Mostrar u ocultar paneles">
         <button type="button" class="panel-visibility is-active" data-panel-visibility="hierarchy" aria-pressed="true">Jerarquía</button>
@@ -159,6 +161,7 @@ const APP_TEMPLATE = `
         <section class="library-view pixel-view tileset-view" data-role="tileset-view" aria-label="Editor de tilesets" hidden></section>
         <section class="library-view animation-view" data-role="animation-view" aria-label="Editor de animaciones" hidden></section>
         <section class="library-view audio-view" data-role="audio-view" aria-label="Editor de audio" hidden></section>
+        <section class="library-view creatures-view" data-role="creatures-view" aria-label="Editor de criaturas" hidden></section>
       </main>
       <aside class="panel panel-inspector" data-panel="inspector" aria-label="Inspector">
         <header class="panel-head">
@@ -206,6 +209,7 @@ export class StudioApp {
   private tilesetEditorView: PixelEditorView | null = null;
   private animationEditorView: AnimationEditorView | null = null;
   private audioEditorView: AudioEditorView | null = null;
+  private creatureEditorView: CreatureEditorView | null = null;
   private activeView: StudioView = 'game';
   private suppressReadyToast = false;
   private resetTouchDirections: () => void = () => undefined;
@@ -219,6 +223,7 @@ export class StudioApp {
   private tilesetViewEl!: HTMLElement;
   private animationViewEl!: HTMLElement;
   private audioViewEl!: HTMLElement;
+  private creaturesViewEl!: HTMLElement;
   private gameToolbar!: HTMLDivElement;
   private viewTabs: HTMLButtonElement[] = [];
   private hierarchyPanelEl!: HTMLDivElement;
@@ -264,6 +269,7 @@ export class StudioApp {
     this.tilesetViewEl = this.mustQuery<HTMLElement>('[data-role="tileset-view"]');
     this.animationViewEl = this.mustQuery<HTMLElement>('[data-role="animation-view"]');
     this.audioViewEl = this.mustQuery<HTMLElement>('[data-role="audio-view"]');
+    this.creaturesViewEl = this.mustQuery<HTMLElement>('[data-role="creatures-view"]');
     this.gameToolbar = this.mustQuery<HTMLDivElement>('[data-role="game-toolbar"]');
     this.viewTabs = [...this.root.querySelectorAll<HTMLButtonElement>('[data-view]')];
     this.hierarchyPanelEl = this.mustQuery<HTMLDivElement>('[data-role="hierarchy-panel"]');
@@ -378,6 +384,7 @@ export class StudioApp {
       onStateChange: () => {
         this.animationEditorView?.syncFromProject();
         this.audioEditorView?.syncFromProject();
+        this.creatureEditorView?.syncFromProject();
         this.renderWorkspacePanels();
       },
     });
@@ -448,6 +455,23 @@ export class StudioApp {
       onStateChange: () => this.renderWorkspacePanels(),
     });
     this.audioEditorView.init();
+
+    this.creatureEditorView = new CreatureEditorView(this.creaturesViewEl, {
+      getProject: () => this.mapEditorView?.getDraftProject() ?? this.baseProject,
+      getLibraryItems: () => this.libraryService?.items ?? [],
+      getKnownResources: () => this.knownResources(),
+      applyProject: (project, message) =>
+        this.mapEditorView?.applyProjectCandidate(project, message) ?? {
+          ok: false,
+          error: 'El editor de mapas no está listo.',
+        },
+      onLog: (message, tone) => {
+        this.appendLog(message, tone);
+        this.renderWorkspacePanels();
+      },
+      onStateChange: () => this.renderWorkspacePanels(),
+    });
+    this.creatureEditorView.init();
 
     this.pixelEditorView = new PixelEditorView(this.pixelViewEl, {
       getService: () => this.libraryService,
@@ -647,6 +671,7 @@ export class StudioApp {
     this.mapEditorView?.reloadBaseProject();
     this.animationEditorView?.syncFromProject(true);
     this.audioEditorView?.syncFromProject(true);
+    this.creatureEditorView?.syncFromProject(true);
     this.libraryView?.refresh();
     this.store?.clear();
     this.hideDialogue();
@@ -740,7 +765,8 @@ export class StudioApp {
           view === 'sprite' ||
           view === 'tileset' ||
           view === 'animation' ||
-          view === 'audio'
+          view === 'audio' ||
+          view === 'creatures'
         ) {
           this.switchView(view);
         }
@@ -759,6 +785,7 @@ export class StudioApp {
     if (previous === 'tileset') this.tilesetEditorView?.onHide();
     if (previous === 'animation') this.animationEditorView?.onHide();
     if (previous === 'audio') this.audioEditorView?.onHide();
+    if (previous === 'creatures') this.creatureEditorView?.onHide();
 
     this.gameView.hidden = view !== 'game';
     this.mapViewEl.hidden = view !== 'map';
@@ -768,6 +795,7 @@ export class StudioApp {
     this.tilesetViewEl.hidden = view !== 'tileset';
     this.animationViewEl.hidden = view !== 'animation';
     this.audioViewEl.hidden = view !== 'audio';
+    this.creaturesViewEl.hidden = view !== 'creatures';
     this.gameToolbar.hidden = view !== 'game';
     for (const tab of this.viewTabs) {
       const active = tab.dataset.view === view;
@@ -782,6 +810,7 @@ export class StudioApp {
     if (view === 'tileset') this.tilesetEditorView?.onShow();
     if (view === 'animation') this.animationEditorView?.onShow();
     if (view === 'audio') this.audioEditorView?.onShow();
+    if (view === 'creatures') this.creatureEditorView?.onShow();
 
     if (view === 'game') {
       this.game?.setInputEnabled(true);
@@ -1202,6 +1231,34 @@ export class StudioApp {
           el('p', {
             class: 'ws-hint',
             text: 'El recorte se guarda como recurso WAV nuevo. La música del mapa y el proyecto se guardan desde la pestaña Mapa.',
+          }),
+        );
+      }
+    } else if (this.activeView === 'creatures') {
+      const context = this.creatureEditorView?.getContext() ?? null;
+      const project = this.mapEditorView?.getDraftProject() ?? this.baseProject;
+      if (!context) {
+        nodes.push(
+          el('p', { class: 'ws-kicker', text: 'Editor de criaturas' }),
+          el('p', {
+            class: 'ws-hint',
+            text: 'No hay criaturas en el borrador del proyecto. Pulsa «Nueva» para crear una.',
+          }),
+        );
+      } else {
+        nodes.push(
+          el('p', { class: 'ws-kicker', text: 'Editor de criaturas' }),
+          el('p', { class: 'ws-project-name', text: context.name }),
+          this.infoRow('ID', context.id),
+          this.infoRow('Tipos', context.types),
+          this.infoRow('Estadísticas base', String(context.baseTotal)),
+          this.infoRow('Aprendizaje', `${context.learnset} movimientos`),
+          this.infoRow('Evoluciones', String(context.evolutions)),
+          this.infoRow('Rareza', context.rarity),
+          this.infoRow('Hábitat', context.habitat),
+          el('p', {
+            class: 'ws-hint',
+            text: `Proyecto: ${project.creatures.length} criaturas, ${project.moves.length} movimientos, ${project.items.length} objetos. Las criaturas se guardan con el proyecto desde la pestaña Mapa.`,
           }),
         );
       }

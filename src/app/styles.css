@@ -3084,3 +3084,123 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
   font-weight: 700;
   color: var(--muted);
 }
+
+/* Editor de criaturas (Fase 5, D-027) */
+.cr-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 34px;
+  align-items: center;
+}
+
+.cr-type-check {
+  min-height: 30px;
+}
+
+.cr-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 420px) {
+  .cr-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cr-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 480px) {
+  .cr-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cr-id-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 8px;
+}
+
+@media (max-width: 480px) {
+  .cr-id-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cr-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.cr-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.cr-row {
+  display: grid;
+  grid-template-columns: minmax(72px, 0.5fr) minmax(0, 1.6fr) auto;
+  gap: 6px;
+  align-items: end;
+}
+
+.cr-row .btn {
+  min-height: 36px;
+}
+
+.cr-preview-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.cr-sprite {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 128px;
+  height: 128px;
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #131c28;
+  overflow: hidden;
+  padding: 6px;
+  text-align: center;
+}
+
+.cr-sprite img {
+  max-width: 100%;
+  max-height: 100%;
+  image-rendering: pixelated;
+}
+
+.cr-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.cr-summary p {
+  margin: 0;
+}
+
+.cr-dirty {
+  font-size: 0.76rem;
+  color: #f2c76b;
+  font-weight: 700;
+}

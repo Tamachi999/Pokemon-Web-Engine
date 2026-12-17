@@ -1,9 +1,18 @@
-// Modelo de proyecto versionado (formato v1).
+// Modelo de proyecto versionado (formato v3: mapa + sistemas RPG de la Fase 5).
 // Los datos del proyecto son independientes de Phaser: el adaptador del motor los consume.
 
 import type { Direction } from '../shared/grid';
 
-export const PROJECT_FORMAT_VERSION = 2 as const;
+export const PROJECT_FORMAT_VERSION = 3 as const;
+
+/** Limites del modelo RPG (Fase 5, D-027). */
+export const RPG_ID_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
+export const RPG_NAME_MAX = 60;
+export const RPG_DESCRIPTION_MAX = 300;
+export const RPG_MIN_LEVEL = 1;
+export const RPG_MAX_LEVEL = 100;
+export const RPG_MAX_STAT = 255;
+export const RPG_MAX_MONEY = 9_999_999;
 
 export interface TilesetDef {
   readonly id: string;
@@ -67,6 +76,13 @@ export interface PlayerDef {
   readonly walkAnimations: Readonly<Record<Direction, string>>;
 }
 
+export interface MapEncounter {
+  readonly speciesId: string;
+  readonly minLevel: number;
+  readonly maxLevel: number;
+  readonly weight: number;
+}
+
 export interface ProjectMap {
   readonly id: string;
   readonly name: string;
@@ -79,6 +95,8 @@ export interface ProjectMap {
   readonly connections: readonly MapConnection[];
   /** Musica propia del mapa (opcional); si falta se usa la musica global del proyecto. */
   readonly musicResourceId?: string;
+  /** Encuentros salvajes del mapa (opcional). */
+  readonly encounters?: readonly MapEncounter[];
   readonly playerSpawn: {
     readonly tileX: number;
     readonly tileY: number;
@@ -101,6 +119,126 @@ export interface AudioConfig {
   readonly sfxSaveResourceId: string;
 }
 
+// --- Sistemas RPG (Fase 5, D-027) ---
+
+export interface TypeDef {
+  readonly id: string;
+  readonly name: string;
+  readonly strongAgainst: readonly string[];
+  readonly weakAgainst: readonly string[];
+}
+
+export interface MoveDef {
+  readonly id: string;
+  readonly name: string;
+  readonly typeId: string;
+  /** 0 = movimiento de estado sin dano. */
+  readonly power: number;
+  readonly accuracy: number;
+  readonly pp: number;
+  readonly description: string;
+}
+
+export type GrowthCurve = 'fast' | 'medium' | 'slow';
+
+export interface CreatureStats {
+  readonly hp: number;
+  readonly attack: number;
+  readonly defense: number;
+  readonly specialAttack: number;
+  readonly specialDefense: number;
+  readonly speed: number;
+}
+
+export interface CreatureLearnsetEntry {
+  readonly level: number;
+  readonly moveId: string;
+}
+
+export interface CreatureEvolution {
+  readonly toId: string;
+  readonly level: number;
+}
+
+export interface CreatureBreeding {
+  readonly eggGroups: readonly string[];
+  readonly cycles: number;
+}
+
+export type CreatureRarity = 'common' | 'uncommon' | 'rare' | 'legendary';
+
+export interface CreatureDef {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  /** 1 o 2 tipos existentes. */
+  readonly typeIds: readonly string[];
+  readonly baseStats: CreatureStats;
+  readonly catchRate: number;
+  readonly baseExperience: number;
+  readonly growthCurve: GrowthCurve;
+  readonly learnset: readonly CreatureLearnsetEntry[];
+  readonly evolutions: readonly CreatureEvolution[];
+  readonly breeding: CreatureBreeding;
+  readonly rarity: CreatureRarity;
+  readonly habitat: string;
+  /** Spritesheet de la criatura (opcional). */
+  readonly spriteResourceId?: string;
+  /** Sonido de la criatura (opcional). */
+  readonly cryResourceId?: string;
+}
+
+export type ItemCategory = 'capture' | 'healing' | 'evolution' | 'none';
+
+export type ItemEffect =
+  | { readonly kind: 'capture'; readonly bonus: number }
+  | { readonly kind: 'heal'; readonly amount: number }
+  | { readonly kind: 'evolve' }
+  | { readonly kind: 'none' };
+
+export interface ItemDef {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly category: ItemCategory;
+  readonly effect: ItemEffect;
+  readonly price: number;
+  readonly spriteResourceId?: string;
+}
+
+export interface ShopDef {
+  readonly id: string;
+  readonly name: string;
+  readonly itemIds: readonly string[];
+}
+
+export type QuestObjective =
+  | { readonly id: string; readonly kind: 'talk'; readonly mapId: string; readonly npcId: string; readonly count: number }
+  | { readonly id: string; readonly kind: 'capture'; readonly speciesId: string; readonly count: number }
+  | { readonly id: string; readonly kind: 'visit-map'; readonly mapId: string }
+  | { readonly id: string; readonly kind: 'item'; readonly itemId: string; readonly count: number };
+
+export interface QuestRewardItem {
+  readonly itemId: string;
+  readonly quantity: number;
+}
+
+export interface QuestDef {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly objectives: readonly QuestObjective[];
+  readonly rewards: {
+    readonly money: number;
+    readonly items: readonly QuestRewardItem[];
+  };
+}
+
+export interface EconomyConfig {
+  readonly startingMoney: number;
+  readonly currencyName: string;
+}
+
 export interface Project {
   readonly formatVersion: typeof PROJECT_FORMAT_VERSION;
   readonly projectId: string;
@@ -114,4 +252,11 @@ export interface Project {
   readonly maps: readonly ProjectMap[];
   readonly startMapId: string;
   readonly audio: AudioConfig;
+  readonly creatureTypes: readonly TypeDef[];
+  readonly moves: readonly MoveDef[];
+  readonly creatures: readonly CreatureDef[];
+  readonly items: readonly ItemDef[];
+  readonly shops: readonly ShopDef[];
+  readonly quests: readonly QuestDef[];
+  readonly economy: EconomyConfig;
 }

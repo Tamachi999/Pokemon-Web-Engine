@@ -323,6 +323,21 @@ export class MapEditorView {
   }
 
   /**
+   * Adopta un proyecto candidato ya construido por otro editor (criaturas,
+   * etc.): lo valida, lo guarda en el historial y vuelve a pintar el mapa.
+   */
+  applyProjectCandidate(
+    project: Project,
+    message: string,
+  ): { readonly ok: true } | { readonly ok: false; readonly error: string } {
+    if (project === this.draft) return { ok: true };
+    const problem = this.commitCandidate(project, message);
+    if (problem !== null) return { ok: false, error: problem };
+    this.render();
+    return { ok: true };
+  }
+
+  /**
    * Sustituye las animaciones del borrador (editor de animaciones) y declara en
    * `resources` los spritesheets nuevos que referencien. Entra en el historial.
    */

@@ -6,9 +6,14 @@ import { DIRECTIONS } from '../shared/grid';
 import {
   PROJECT_FORMAT_VERSION,
   type AnimationDef,
+  type CreatureDef,
+  type ItemDef,
   type MapLayer,
+  type MoveDef,
   type Project,
   type ProjectMap,
+  type QuestDef,
+  type TypeDef,
 } from './model';
 import { assertValidProject } from './validate';
 
@@ -117,7 +122,245 @@ export function createStarterMap(): ProjectMap {
       },
     ],
     connections: [],
+    encounters: [
+      { speciesId: 'brote', minLevel: 2, maxLevel: 5, weight: 50 },
+      { speciesId: 'llamita', minLevel: 3, maxLevel: 5, weight: 25 },
+      { speciesId: 'charquito', minLevel: 2, maxLevel: 4, weight: 25 },
+    ],
     playerSpawn: { tileX: 11, tileY: 11, direction: 'up' },
+  };
+}
+
+/** Tipos, movimientos, criaturas, objetos, tienda, mision y economia de ejemplo (Fase 5). */
+function createSampleRpgData(): {
+  creatureTypes: TypeDef[];
+  moves: MoveDef[];
+  creatures: CreatureDef[];
+  items: ItemDef[];
+  shops: Project['shops'];
+  quests: QuestDef[];
+  economy: Project['economy'];
+} {
+  const creatureTypes: TypeDef[] = [
+    { id: 'normal', name: 'Normal', strongAgainst: [], weakAgainst: [] },
+    { id: 'fire', name: 'Fuego', strongAgainst: ['grass'], weakAgainst: ['water'] },
+    { id: 'water', name: 'Agua', strongAgainst: ['fire'], weakAgainst: ['grass'] },
+    { id: 'grass', name: 'Planta', strongAgainst: ['water'], weakAgainst: ['fire'] },
+  ];
+
+  const moves: MoveDef[] = [
+    {
+      id: 'placaje',
+      name: 'Placaje',
+      typeId: 'normal',
+      power: 40,
+      accuracy: 100,
+      pp: 35,
+      description: 'Embestida sencilla de fuerza normal.',
+    },
+    {
+      id: 'golpe-fuerte',
+      name: 'Golpe fuerte',
+      typeId: 'normal',
+      power: 60,
+      accuracy: 95,
+      pp: 15,
+      description: 'Golpe seco con bastante potencia.',
+    },
+    {
+      id: 'ascua',
+      name: 'Ascua',
+      typeId: 'fire',
+      power: 40,
+      accuracy: 100,
+      pp: 25,
+      description: 'Lanza una pequena chispa ardiente.',
+    },
+    {
+      id: 'llamarada',
+      name: 'Llamarada',
+      typeId: 'fire',
+      power: 70,
+      accuracy: 90,
+      pp: 10,
+      description: 'Una llamarada intensa que puede fallar.',
+    },
+    {
+      id: 'burbuja',
+      name: 'Burbuja',
+      typeId: 'water',
+      power: 40,
+      accuracy: 100,
+      pp: 25,
+      description: 'Dispara burbujas a presion.',
+    },
+    {
+      id: 'chorro-agua',
+      name: 'Chorro de agua',
+      typeId: 'water',
+      power: 65,
+      accuracy: 95,
+      pp: 15,
+      description: 'Un chorro de agua concentrado.',
+    },
+    {
+      id: 'latigo-verde',
+      name: 'Latigo verde',
+      typeId: 'grass',
+      power: 40,
+      accuracy: 100,
+      pp: 25,
+      description: 'Golpea con un tallo flexible.',
+    },
+    {
+      id: 'hoja-afilada',
+      name: 'Hoja afilada',
+      typeId: 'grass',
+      power: 55,
+      accuracy: 95,
+      pp: 20,
+      description: 'Corta con una hoja muy afilada.',
+    },
+  ];
+
+  const baseBreeding = (eggGroups: string[]) => ({ eggGroups, cycles: 20 });
+  const creatures: CreatureDef[] = [
+    {
+      id: 'brote',
+      name: 'Brote',
+      description: 'Criatura tranquila que brota en la hierba y absorbe rocio al amanecer.',
+      typeIds: ['grass'],
+      baseStats: { hp: 45, attack: 45, defense: 49, specialAttack: 65, specialDefense: 50, speed: 45 },
+      catchRate: 190,
+      baseExperience: 64,
+      growthCurve: 'medium',
+      learnset: [
+        { level: 1, moveId: 'latigo-verde' },
+        { level: 7, moveId: 'hoja-afilada' },
+      ],
+      evolutions: [{ toId: 'frondoso', level: 16 }],
+      breeding: baseBreeding(['planta']),
+      rarity: 'common',
+      habitat: 'Pradera',
+    },
+    {
+      id: 'frondoso',
+      name: 'Frondoso',
+      description: 'Al crecer le brotan hojas resistentes que usa para protegerse del viento.',
+      typeIds: ['grass'],
+      baseStats: { hp: 60, attack: 62, defense: 63, specialAttack: 80, specialDefense: 65, speed: 60 },
+      catchRate: 90,
+      baseExperience: 142,
+      growthCurve: 'medium',
+      learnset: [
+        { level: 1, moveId: 'latigo-verde' },
+        { level: 7, moveId: 'hoja-afilada' },
+        { level: 16, moveId: 'golpe-fuerte' },
+      ],
+      evolutions: [],
+      breeding: baseBreeding(['planta']),
+      rarity: 'uncommon',
+      habitat: 'Bosque',
+    },
+    {
+      id: 'llamita',
+      name: 'Llamita',
+      description: 'Curiosa y juguetona; la llama de su cola crece cuando se emociona.',
+      typeIds: ['fire'],
+      baseStats: { hp: 39, attack: 52, defense: 43, specialAttack: 60, specialDefense: 50, speed: 65 },
+      catchRate: 45,
+      baseExperience: 62,
+      growthCurve: 'fast',
+      learnset: [
+        { level: 1, moveId: 'ascua' },
+        { level: 7, moveId: 'golpe-fuerte' },
+        { level: 12, moveId: 'llamarada' },
+      ],
+      evolutions: [],
+      breeding: baseBreeding(['llama']),
+      rarity: 'uncommon',
+      habitat: 'Sendero',
+    },
+    {
+      id: 'charquito',
+      name: 'Charquito',
+      description: 'Vive en aguas poco profundas y salta cuando detecta movimiento cerca.',
+      typeIds: ['water'],
+      baseStats: { hp: 44, attack: 48, defense: 65, specialAttack: 50, specialDefense: 64, speed: 43 },
+      catchRate: 45,
+      baseExperience: 63,
+      growthCurve: 'slow',
+      learnset: [
+        { level: 1, moveId: 'burbuja' },
+        { level: 7, moveId: 'placaje' },
+        { level: 13, moveId: 'chorro-agua' },
+      ],
+      evolutions: [],
+      breeding: baseBreeding(['agua']),
+      rarity: 'common',
+      habitat: 'Estanque',
+    },
+  ];
+
+  const items: ItemDef[] = [
+    {
+      id: 'esfera-captura',
+      name: 'Esfera de captura',
+      description: 'Permite capturar criaturas salvajes debilitadas.',
+      category: 'capture',
+      effect: { kind: 'capture', bonus: 1 },
+      price: 200,
+    },
+    {
+      id: 'pocion',
+      name: 'Pocion',
+      description: 'Restaura 20 puntos de salud a una criatura.',
+      category: 'healing',
+      effect: { kind: 'heal', amount: 20 },
+      price: 300,
+    },
+    {
+      id: 'piedra-evolucion',
+      name: 'Piedra de evolucion',
+      description: 'Desencadena la evolucion de una criatura preparada.',
+      category: 'evolution',
+      effect: { kind: 'evolve' },
+      price: 3000,
+    },
+  ];
+
+  const shops: Project['shops'] = [
+    {
+      id: 'tienda-pueblo',
+      name: 'Tienda del pueblo',
+      itemIds: ['esfera-captura', 'pocion', 'piedra-evolucion'],
+    },
+  ];
+
+  const quests: QuestDef[] = [
+    {
+      id: 'primer-equipo',
+      name: 'Primer equipo',
+      description: 'Explora la pradera y consigue tu primera criatura.',
+      objectives: [
+        { id: 'captura-brote', kind: 'capture', speciesId: 'brote', count: 1 },
+        { id: 'visita-pradera', kind: 'visit-map', mapId: STARTER_MAP_ID },
+      ],
+      rewards: {
+        money: 500,
+        items: [{ itemId: 'esfera-captura', quantity: 3 }],
+      },
+    },
+  ];
+
+  return {
+    creatureTypes,
+    moves,
+    creatures,
+    items,
+    shops,
+    quests,
+    economy: { startingMoney: 1000, currencyName: 'monedas' },
   };
 }
 
@@ -177,6 +420,7 @@ export function createSampleProject(): Project {
       sfxInteractResourceId: 'audio-interact',
       sfxSaveResourceId: 'audio-save',
     },
+    ...createSampleRpgData(),
   };
 
   // El proyecto de ejemplo debe cumplir siempre el propio validador.

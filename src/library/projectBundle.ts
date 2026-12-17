@@ -13,7 +13,7 @@ import {
   slotShapeIncompatibility,
   type ProjectOverrides,
 } from '../projects/overrides';
-import { validateProject, type KnownProjectResource } from '../projects/validate';
+import { migrateProject, validateProject, type KnownProjectResource } from '../projects/validate';
 import {
   MAX_AUDIO_BYTES,
   MAX_AUDIO_SECONDS,
@@ -456,7 +456,7 @@ export function parseProjectBundle(value: unknown, options: BundleParseOptions):
   }
 
   let project: Project | null = null;
-  const validation = validateProject(value.project, [...effectiveKnown.values()]);
+  const validation = validateProject(migrateProject(value.project), [...effectiveKnown.values()]);
   if (!validation.ok) {
     for (const error of validation.errors.slice(0, 10)) errors.push(`Proyecto: ${error}`);
   } else {

@@ -7,7 +7,7 @@ import {
   createSampleProject,
   parseAsciiMap,
 } from '../../src/projects/sampleProject';
-import { findMap, validateProject } from '../../src/projects/validate';
+import { findMap, parseProject, validateProject } from '../../src/projects/validate';
 
 function clone<T>(value: T): T {
   return structuredClone(value);
@@ -192,5 +192,186 @@ describe('validador de proyectos', () => {
     const result = validateProject(project);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.errors.join(' ')).toMatch(/debe ser un recurso de audio/);
+  });
+});
+
+describe('datos RPG del proyecto (formato v3)', () => {
+  it('el proyecto de ejemplo incluye tipos, movimientos, criaturas, objetos, tienda, mision y encuentros validos', () => {
+    const project = createSampleProject();
+    expect(project.formatVersion).toBe(3);
+    expect(project.creatureTypes.length).toBeGreaterThanOrEqual(4);
+    expect(project.moves.length).toBeGreaterThanOrEqual(4);
+    expect(project.creatures.map((creature) => creature.id)).toContain('brote');
+    expect(project.creatures.find((creature) => creature.id === 'brote')?.evolutions[0]?.toId).toBe('frondoso');
+    expect(project.items.map((item) => item.category)).toContain('capture');
+    expect(project.shops[0]?.itemIds.length).toBeGreaterThan(0);
+    expect(project.quests[0]?.objectives.length).toBeGreaterThan(0);
+    expect(project.economy.startingMoney).toBe(1000);
+    expect(project.maps[0]?.encounters?.length).toBe(3);
+  });
+
+  it('migra proyectos v2 anadiendo colecciones RPG vacias y economia por defecto', () => {
+    const v2 = clone(createSampleProject()) as unknown as Record<string, unknown>;
+    v2.formatVersion = 2;
+    for (const key of ['creatureTypes', 'moves', 'creatures', 'items', 'shops', 'quests', 'economy']) {
+      delete v2[key];
+    }
+    delete ((v2.maps as Record<string, unknown>[])[0]!).encounters;
+    const result = parseProject(v2);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.project.formatVersion).toBe(3);
+    expect(result.project.creatures).toEqual([]);
+    expect(result.project.items).toEqual([]);
+    expect(result.project.economy).toEqual({ startingMoney: 0, currencyName: 'monedas' });
+    expect(validateProject(v2).ok).toBe(false);
+  });
+
+  it('rechaza IDs RPG invalidos o duplicados', () => {
+    const badId = clone(createSampleProject());
+    (badId.creatures[0] as unknown as { id: string }).id = 'Brote Malo';
+    const badIdResult = validateProject(badId);
+    expect(badIdResult.ok).toBe(false);
+    if (!badIdResult.ok) expect(badIdResult.errors.join(' ')).toMatch(/creatures\[0\]\.id/);
+
+    const duplicated = clone(createSampleProject());
+    (duplicated.moves[1] as unknown as { id: string }).id = duplicated.moves[0]!.id;
+    const dupResult = validateProject(duplicated);
+    expect(dupResult.ok).toBe(false);
+    if (!dupResult.ok) expect(dupResult.errors.join(' ')).toMatch(/duplicado/);
+  });
+
+  it('rechaza referencias rotas en criaturas, movimientos y encuentros', () => {
+    const badMove = clone(createSampleProject());
+    (badMove.moves[0] as unknown as { typeId: string }).typeId = 'fuego-inventado';
+    expect(validateProject(badMove).ok).toBe(false);
+
+    const badLearnset = clone(createSampleProject());
+    (badLearnset.creatures[0]!.learnset[0] as unknown as { moveId: string }).moveId = 'no-existe';
+    const learnsetResult = validateProject(badLearnset);
+    expect(learnsetResult.ok).toBe(false);
+    if (!learnsetResult.ok) expect(learnsetResult.errors.join(' ')).toMatch(/moveId: movimiento inexistente/);
+
+    const badTypes = clone(createSampleProject());
+    (badTypes.creatures[0] as unknown as { typeIds: string[] }).typeIds = [];
+    expect(validateProject(badTypes).ok).toBe(false);
+    (badTypes.creatures[0] as unknown as { typeIds: string[] }).typeIds = ['grass', 'grass'];
+    expect(validateProject(badTypes).ok).toBe(false);
+
+    const badStats = clone(createSampleProject());
+    (badStats.creatures[0]!.baseStats as unknown as { hp: number }).hp = 0;
+    expect(validateProject(badStats).ok).toBe(false);
+
+    const badEncounter = clone(createSampleProject());
+    (badEncounter.maps[0]!.encounters![0] as unknown as { speciesId: string }).speciesId = 'fantasma';
+    const encounterResult = validateProject(badEncounter);
+    expect(encounterResult.ok).toBe(false);
+    if (!encounterResult.ok) expect(encounterResult.errors.join(' ')).toMatch(/speciesId: criatura inexistente/);
+
+    const invertedLevels = clone(createSampleProject());
+    (invertedLevels.maps[0]!.encounters![0] as unknown as { minLevel: number; maxLevel: number }).minLevel = 9;
+    const levelResult = validateProject(invertedLevels);
+    expect(levelResult.ok).toBe(false);
+    if (!levelResult.ok) expect(levelResult.errors.join(' ')).toMatch(/minLevel no puede ser mayor/);
+
+    const zeroWeight = clone(createSampleProject());
+    (zeroWeight.maps[0]!.encounters![0] as unknown as { weight: number }).weight = 0;
+    expect(validateProject(zeroWeight).ok).toBe(false);
+  });
+
+  it('rechaza ciclos de evolucion y evoluciones a criaturas inexistentes', () => {
+    const cycle = clone(createSampleProject());
+    (cycle.creatures[1]!.evolutions as unknown as { toId: string; level: number }[]).push({
+      toId: 'brote',
+      level: 30,
+    });
+    const cycleResult = validateProject(cycle);
+    expect(cycleResult.ok).toBe(false);
+    if (!cycleResult.ok) expect(cycleResult.errors.join(' ')).toMatch(/ciclos/);
+
+    const self = clone(createSampleProject());
+    (self.creatures[0]!.evolutions as unknown as { toId: string; level: number }[]).push({
+      toId: 'brote',
+      level: 20,
+    });
+    expect(validateProject(self).ok).toBe(false);
+  });
+
+  it('valida sprites y sonidos opcionales de criaturas contra los recursos declarados', () => {
+    const project = clone(createSampleProject());
+    (project.creatures[0] as unknown as { spriteResourceId?: string; cryResourceId?: string }).spriteResourceId =
+      'spritesheet-villager';
+    (project.creatures[0] as unknown as { cryResourceId?: string }).cryResourceId = 'audio-interact';
+    expect(validateProject(project).ok).toBe(true);
+
+    const wrongSprite = clone(createSampleProject());
+    (wrongSprite.creatures[0] as unknown as { spriteResourceId?: string }).spriteResourceId = 'audio-interact';
+    const spriteResult = validateProject(wrongSprite);
+    expect(spriteResult.ok).toBe(false);
+    if (!spriteResult.ok) expect(spriteResult.errors.join(' ')).toMatch(/spriteResourceId debe referenciar un spritesheet/);
+
+    const wrongCry = clone(createSampleProject());
+    (wrongCry.creatures[0] as unknown as { cryResourceId?: string }).cryResourceId = 'tileset-overworld';
+    expect(validateProject(wrongCry).ok).toBe(false);
+
+    const undeclared = clone(createSampleProject());
+    (undeclared.creatures[0] as unknown as { spriteResourceId?: string }).spriteResourceId = 'spritesheet-otro';
+    const undeclaredResult = validateProject(undeclared);
+    expect(undeclaredResult.ok).toBe(false);
+    if (!undeclaredResult.ok) expect(undeclaredResult.errors.join(' ')).toMatch(/no existe en la biblioteca/);
+  });
+
+  it('valida objetos, coherencia categoria-efecto, tiendas, misiones y economia', () => {
+    const badEffect = clone(createSampleProject());
+    (badEffect.items[0] as unknown as { effect: unknown }).effect = { kind: 'heal', amount: 20 };
+    const effectResult = validateProject(badEffect);
+    expect(effectResult.ok).toBe(false);
+    if (!effectResult.ok) expect(effectResult.errors.join(' ')).toMatch(/effect.kind debe ser "capture"/);
+
+    const badPrice = clone(createSampleProject());
+    (badPrice.items[0] as unknown as { price: number }).price = -5;
+    expect(validateProject(badPrice).ok).toBe(false);
+
+    const badShop = clone(createSampleProject());
+    (badShop.shops[0]!.itemIds as unknown as string[]).push('objeto-inexistente');
+    const shopResult = validateProject(badShop);
+    expect(shopResult.ok).toBe(false);
+    if (!shopResult.ok) expect(shopResult.errors.join(' ')).toMatch(/itemIds\[3\]: objeto inexistente/);
+
+    const badQuestNpc = clone(createSampleProject());
+    (badQuestNpc.quests[0]!.objectives[0] as unknown as Record<string, unknown>) = {
+      id: 'hablar',
+      kind: 'talk',
+      mapId: STARTER_MAP_ID,
+      npcId: 'npc-inexistente',
+      count: 1,
+    };
+    const npcResult = validateProject(badQuestNpc);
+    expect(npcResult.ok).toBe(false);
+    if (!npcResult.ok) expect(npcResult.errors.join(' ')).toMatch(/npcId: NPC inexistente/);
+
+    const badQuestSpecies = clone(createSampleProject());
+    (badQuestSpecies.quests[0]!.objectives[0] as unknown as { speciesId: string }).speciesId = 'nadie';
+    expect(validateProject(badQuestSpecies).ok).toBe(false);
+
+    const badReward = clone(createSampleProject());
+    (badReward.quests[0]!.rewards as unknown as { money: number }).money = -1;
+    expect(validateProject(badReward).ok).toBe(false);
+
+    const badEconomy = clone(createSampleProject());
+    (badEconomy.economy as unknown as { currencyName: string }).currencyName = '';
+    expect(validateProject(badEconomy).ok).toBe(false);
+  });
+
+  it('acepta una mision de hablar con un NPC real del mapa', () => {
+    const project = clone(createSampleProject());
+    (project.quests[0]!.objectives as unknown as Record<string, unknown>[]).push({
+      id: 'hablar-bruno',
+      kind: 'talk',
+      mapId: STARTER_MAP_ID,
+      npcId: 'npc-guia',
+      count: 1,
+    });
+    expect(validateProject(project).ok).toBe(true);
   });
 });
