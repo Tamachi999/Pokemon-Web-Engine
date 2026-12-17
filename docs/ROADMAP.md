@@ -33,16 +33,18 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 **Estado:** IMPLEMENTADO (2026-12-16). Evidencia: `npm run build` correcto, 49 pruebas Vitest en verde, `vite preview` sirve index, bundle y los 6 recursos. **Verificación pendiente:** no hay navegador automatizable en Termux, así que la prueba visual/interactiva en navegador real queda pendiente de confirmación manual antes de dar la fase por verificada.
 
 ## Fase 2 — Biblioteca
-- [ ] Manifiesto de recursos.
-- [ ] Categorías y etiquetas.
-- [ ] Búsqueda y filtros.
-- [ ] Miniaturas.
-- [ ] Carga bajo demanda.
-- [ ] Recursos iniciales licenciados.
-- [ ] Importación básica.
-- [ ] Metadatos y licencias.
+- [x] Manifiesto de recursos. (`src/assets/library.ts` ampliado con formato, licencia, `thumbnailPath`; catálogo unificado `src/library/`)
+- [x] Categorías y etiquetas. (filtros por categoría y etiqueta, etiquetas normalizadas sin tildes ni duplicados)
+- [x] Búsqueda y filtros. (búsqueda por nombre/descripción/etiquetas/licencia, solo favoritos, combinables)
+- [x] Miniaturas. (`public/assets/thumbs/*.png` 128×128 generadas; miniaturas canvas para PNG importados e icono para WAV)
+- [x] Carga bajo demanda. (tarjetas con miniatura ligera; imagen/audio completos solo en detalle o al pulsar "Escuchar")
+- [x] Recursos iniciales licenciados. (6 recursos originales MIT con atribución y versión; licencias admitidas MIT/CC0/CC-BY/CC-BY-SA)
+- [x] Importación básica. (PNG ≤ 1024×1024 y WAV PCM 16 bits ≤ 120 s; máx. 2 MB; duplicados por SHA-256; persistencia IndexedDB con respaldo en memoria)
+- [x] Metadatos y licencias. (formulario con nombre, categoría, etiquetas, licencia, atribución, descripción y confirmación de derechos; detalle con metadatos)
+- [x] Uso en un proyecto. (aplicar música, sprite del protagonista o tileset desde la biblioteca; persiste en IndexedDB; restaurar proyecto original)
 
-**Aceptación:** usuario encuentra, previsualiza e importa un recurso y lo utiliza en un proyecto.
+**Aceptación:** usuario encuentra, previsualiza e importa un recurso y lo utiliza en un proyecto.  
+**Estado:** IMPLEMENTADO (2026-12-16). Evidencia: `npm run typecheck` sin errores; `npm test` 10 archivos / 109 pruebas en verde (incluye SHA-256, validación PNG/WAV real, deduplicación, overrides y servicio de biblioteca); `npm run build` correcto; `vite preview` sirve index, bundle, recurso y miniatura (200). **Verificación pendiente:** probar manualmente en el móvil el flujo completo (pestañas, búsqueda/filtros/favoritos, importar PNG y WAV, persistencia tras recargar, aplicar música/sprite/tileset y restaurar) porque Termux no tiene navegador automatizable.
 
 ## Fase 3 — Editor de mapas
 - [ ] Cuadrícula y zoom.

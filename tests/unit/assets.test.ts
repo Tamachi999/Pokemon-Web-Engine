@@ -79,6 +79,18 @@ describe('manifiesto de la biblioteca', () => {
     }
   });
 
+  it('cada recurso tiene miniatura 128x128 existente en public/assets/thumbs', () => {
+    for (const resource of RESOURCE_LIBRARY) {
+      expect(resource.thumbnailPath.startsWith('assets/thumbs/')).toBe(true);
+      expect(resource.thumbnailPath.endsWith('.png')).toBe(true);
+      const thumbPath = resolve(PUBLIC_DIR, resource.thumbnailPath);
+      expect(existsSync(thumbPath), `falta ${resource.thumbnailPath}`).toBe(true);
+      const { width, height } = readPngHeader(readFileSync(thumbPath));
+      expect(width).toBe(128);
+      expect(height).toBe(128);
+    }
+  });
+
   it('los tilesets declaran dimensiones coherentes con sus tiles', () => {
     for (const resource of resourcesByCategory('tileset')) {
       const dimensions = resource.dimensions;

@@ -5,13 +5,20 @@ import type { Project } from '../projects/model';
 import type { Direction } from '../shared/grid';
 import type { GameSave, GameSnapshot } from '../storage/saveCodec';
 import type { StudioBus } from './events';
+import { builtinResourceResolver, type ResourceResolver } from './resourceSource';
 import { RPG_SCENE_KEY, RpgScene } from './scenes/RpgScene';
+
+export type { EngineResourceSource, ResourceResolver } from './resourceSource';
 
 export interface RpgGameOptions {
   readonly container: HTMLElement;
   readonly project: Project;
   readonly save: GameSave | null;
   readonly bus: StudioBus;
+  /** Resuelve IDs de recurso a fuentes cargables; por defecto, solo el manifiesto incluido. */
+  readonly resolveResource?: ResourceResolver;
+  /** Estado inicial del control del personaje (false si el juego arranca en segundo plano). */
+  readonly inputEnabled?: boolean;
 }
 
 export interface RpgGameHandle {
@@ -21,6 +28,8 @@ export interface RpgGameHandle {
   setVirtualDirection(direction: Direction | null): void;
   triggerInteract(): void;
   dismissDialogue(): void;
+  /** Desactiva el control del personaje mientras la UI esta en otra seccion (biblioteca). */
+  setInputEnabled(enabled: boolean): void;
   destroy(): void;
 }
 
@@ -45,7 +54,15 @@ export function createRpgGame(options: RpgGameOptions): RpgGameHandle {
       },
     },
     // Phaser instancia/registra la escena a partir de la instancia creada con sus datos.
-    scene: [new RpgScene({ project: options.project, bus: options.bus, save: options.save })],
+    scene: [
+      new RpgScene({
+        project: options.project,
+        bus: options.bus,
+        save: options.save,
+        resolveResource: options.resolveResource ?? builtinResourceResolver,
+        inputEnabled: options.inputEnabled ?? true,
+      }),
+    ],
   };
 
   const game = new Phaser.Game(config);
@@ -62,6 +79,7 @@ export function createRpgGame(options: RpgGameOptions): RpgGameHandle {
     setVirtualDirection: (direction: Direction | null) => getScene()?.setVirtualDirection(direction),
     triggerInteract: () => getScene()?.triggerInteract(),
     dismissDialogue: () => getScene()?.dismissDialogue(),
+    setInputEnabled: (enabled: boolean) => getScene()?.setInputEnabled(enabled),
     destroy: () => game.destroy(true),
   };
 }

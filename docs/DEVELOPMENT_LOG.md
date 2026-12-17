@@ -91,5 +91,42 @@
 - `RpgGameHandle` expone `dismissDialogue()`. `resetToSpawn()` limpia `dialogueOpen` y `virtualDirection`.
 - Pruebas: `npm run typecheck`, `npm test` (49 en verde) y `npm run build` correctos. Sigue pendiente la comprobación táctil manual en el móvil.
 
+## Sesión 5 — Fase 2: Biblioteca (2026-12-16)
+### Qué se hizo
+- **Manifiesto y miniaturas:** `src/assets/library.ts` añade `ResourceFormat`, `ResourceLicense` (MIT, CC0-1.0, CC-BY-4.0, CC-BY-SA-4.0) y `thumbnailPath` a los 6 recursos incluidos. `tools/assets/generate-assets.mjs` genera además 6 miniaturas 128×128 en `public/assets/thumbs/` (imágenes escaladas y ondas estilizadas para audio). `npm run assets:generate` ejecutado de nuevo.
+- **Dominio de biblioteca (`src/library/`):**
+  - `model.ts` y `catalog.ts`: `LibraryItem` común para incluidos e importados, `ImportedResourceRecord` v1 y etiquetas de categoría.
+  - `query.ts`: normalización sin mayúsculas/tildes, etiquetas limpias sin duplicados, búsqueda por nombre/descripción/ID/categoría/licencia/etiquetas y filtros combinables (categoría, etiqueta, solo favoritos).
+  - `sha256.ts`: SHA-256 puro en JavaScript (sin Web Crypto, válido en HTTP por LAN) para detectar duplicados.
+  - `importResource.ts`: inspección por firma binaria y cabeceras (PNG con IHDR ≤ 1024×1024 px; WAV PCM 16 bits, 1–2 canales, 8000–48000 Hz, ≤ 120 s; máximo 2 MB), detección de spritesheet 48×64 y tileset 64×32, validación de metadatos (nombre, categoría, etiquetas máx. 8, licencia, atribución, confirmación de derechos), slug/ID `imp-<slug>` y validación estricta de registros leídos de almacenamiento.
+  - `stores.ts` e `indexedDbStore.ts`: almacén IndexedDB `pokemon-rpg-studio` v1 con `resources` (Blob incluido) y `project-overrides`; alternativa `MemoryLibraryStore`.
+  - `favorites.ts`: favoritos en `localStorage` (`pokemon-rpg-studio:library:favorites`) con JSON validado; es preferencia de UI, no dato de proyecto.
+  - `libraryService.ts`: carga inicial con respaldo en memoria si IndexedDB falla, importación con deduplicación (importados e incluidos), bloqueo de borrado de recursos en uso, persistencia de ajustes y descarte de ajustes huérfanos.
+- **Proyecto (`src/projects/`):** `overrides.ts` (tres ranuras: música, sprite del protagonista y tileset del mapa, con requisitos estrictos de compatibilidad, reasignación de animaciones de caminar del jugador, saneado y parseo) y `resources.ts` (`collectProjectResourceIds` para cargar todos los recursos referenciados). El proyecto base y el validador no se modifican: los ajustes se aplican en tiempo de ejecución.
+- **Motor (`src/engine/`):** `resourceSource.ts` con `EngineResourceSource`/`ResourceResolver` y resolvedor por defecto del manifiesto; `RpgScene` carga los recursos del proyecto mediante el resolvedor inyectado (incluidos por ruta, importados por blob URL), muestra diálogo bloqueante si falta alguno; `setInputEnabled(false)` detiene movimiento, entrada y música del juego mientras la biblioteca está visible y `setInputEnabled(true)` reanuda la música y refresca la escala; `removeCapture` permite escribir en buscador y formularios. `inputEnabled` inicial se pasa en los datos de escena (la escena aún no existe al construir `Phaser.Game`) y se sincroniza en `game:ready`.
+- **Aplicación (`src/app/`):** `StudioApp` con pestañas **Jugar / Biblioteca**, barra de herramientas solo en Jugar, inicialización asíncrona, aviso si IndexedDB no está disponible, aplicación de ajustes con reinicio de Phaser conservando snapshot (posición/flags) y botón "Restaurar proyecto original". `LibraryView` (solo DOM, `textContent` para datos del usuario): lista con buscador, chips de categoría y etiqueta, contador, filtro de favoritos, tarjetas con miniaturas perezosas, detalle con vista previa bajo demanda, metadatos, licencias, favoritos, acciones de uso por ranura y borrado de importados, y flujo de importación en dos pasos (archivo → formulario). `thumbnails.ts` genera miniaturas 128×128 con canvas 2D. `styles.css`: regla global `[hidden]`, estilos de pestañas, biblioteca, chips, detalle, formulario y ajustes móviles. `index.html` y `main.ts` actualizados ("Fase 2: Biblioteca" y arranque asíncrono con mensaje de error).
+- **Pruebas nuevas:** `tests/unit/sha256.test.ts` (vectores FIPS), `libraryQuery.test.ts` (normalización, filtros, catálogo), `libraryImport.test.ts` (inspección PNG/WAV real y corruptos, metadatos, parseo de registros, `LibraryService`), `projectOverrides.test.ts` (aplicación, compatibilidad, persistencia, recursos necesarios), `libraryStores.test.ts` (favoritos, almacén en memoria, detección de IndexedDB, resolvedor incluido) y ampliación de `assets.test.ts` (miniaturas 128×128 existentes).
+
+### Archivos principales creados/modificados
+- Nuevos: `src/library/{model,catalog,query,sha256,importResource,stores,indexedDbStore,favorites,libraryService}.ts`, `src/projects/{overrides,resources}.ts`, `src/engine/resourceSource.ts`, `src/app/{LibraryView,thumbnails}.ts`, `public/assets/thumbs/*.png` (6), `tests/unit/{sha256,libraryQuery,libraryImport,projectOverrides,libraryStores}.test.ts`.
+- Modificados: `src/assets/library.ts`, `src/engine/{rpgGame.ts,scenes/RpgScene.ts}`, `src/app/{StudioApp.ts,styles.css}`, `src/main.ts`, `index.html`, `tools/assets/generate-assets.mjs`, `tests/unit/assets.test.ts`, `docs/{DEVELOPMENT_LOG,DECISIONS,ROADMAP,ARCHITECTURE,TESTING}.md`, `README.md`.
+
+### Pruebas y resultados
+- `npm run typecheck` → sin errores.
+- `npm test` → 10 archivos, 109 pruebas, todas en verde.
+- `npm run build` → correcto; `dist/index.html` 0,47 kB, CSS 15,21 kB (3,72 kB gzip), JS 1.622,24 kB (435,18 kB gzip); 6 miniaturas copiadas a `dist/assets/thumbs/`.
+- Servidor de desarrollo Vite activo (puerto 5173, `0.0.0.0`): `/` 200 y las 6 miniaturas 200 `image/png`.
+- `vite preview` (build de producción, puerto 4174): index 200, bundle JS 200, `assets/thumbs/audio-save.png` 200 `image/png`, `assets/tileset-overworld.png` 200.
+
+### Verificación pendiente (limitación del entorno)
+- Sin navegador automatizable en Termux: la Fase 2 está **implementada y probada en lógica/compilación**, pero falta la comprobación manual en el móvil. Lista de comprobación en `docs/TESTING.md` (sección "Verificación manual pendiente de la Fase 2"): búsqueda/filtros/favoritos, detalle y audio, importación PNG/WAV con errores y duplicados, persistencia real en IndexedDB tras recargar, aplicar música/sprite/tileset y restaurar, borrado bloqueado en uso, y escritura con teclado sin mover al personaje.
+- En el log de Vite se registró un aviso `WebGL Context lost. Renderer disabled` durante recargas en caliente; comprobar si aparece también al volver del segundo plano en el móvil.
+
+### Riesgos y tareas pendientes
+- IndexedDB real, canvas (`toDataURL`), blob URLs y el cambio de textura/audio en Phaser tras aplicar ajustes solo pueden verificarse en navegador.
+- Los WAV importados no generan miniatura de forma de onda (icono de respaldo); no hay edición de metadatos ni exportación de recursos importados (Fase 7).
+- Sin sincronización entre pestañas: IndexedDB puede quedar bloqueada por otra pestaña (se muestra error/aviso y se usa respaldo en memoria en la sesión).
+- Service Worker/offline completo pendiente (D-005). Nombre del producto pendiente de revisión de marca (D-011).
+
 ## Próxima tarea concreta
-Tras confirmar manualmente la Fase 1 en navegador (incluidos los controles táctiles y el cierre de diálogos), iniciar la **Fase 2 — Biblioteca**: manifiesto consultable, categorías, etiquetas, búsqueda, filtros, miniaturas, carga bajo demanda e importación básica con metadatos/licencias.
+Confirmar manualmente la Fase 2 en el móvil siguiendo la lista de `docs/TESTING.md`; una vez verificada la aceptación, iniciar la **Fase 3 — Editor de mapas** (cuadrícula y zoom, capas, pintar/borrar tiles) sobre el modelo de proyecto existente.

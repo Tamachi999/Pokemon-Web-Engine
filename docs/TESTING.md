@@ -10,18 +10,27 @@ Verificar que las funcionalidades son reales, persistentes y compatibles, no sol
 - Rendimiento: carga de mapas, sprites, audio y bibliotecas grandes.
 - Compatibilidad: navegadores de escritorio y móviles objetivo.
 
-## Herramientas (Fase 1)
-- **Vitest 5.1.2** en entorno `node`: `npm test`.
+## Herramientas (Fases 1–2)
+- **Vitest 5.1.2** en entorno `node`: `npm test` (10 archivos, 109 pruebas en la Fase 2).
 - **TypeScript 6.0.3** en modo estricto: `npm run typecheck`.
-- **Vite 8.4.4**: `npm run build`.
+- **Vite 8.4.4**: `npm run build` y `npm run preview` para comprobar el build servido.
 - **E2E:** pendiente de adoptar Playwright (D-008); no instalado en Termux. La verificación visual se realiza manualmente con `npm run dev` en el navegador.
 
 ## Reglas de prueba
-- La lógica pura se prueba sin DOM ni Phaser (utilidades de cuadrícula, modelo de proyecto, códec de guardado).
-- El almacenamiento se prueba con un `Storage` falso inyectado; nunca contra el navegador real.
-- El manifiesto de recursos se valida contra los archivos reales de `public/assets/` (firma PNG/WAV, dimensiones, número de frames).
+- La lógica pura se prueba sin DOM ni Phaser (utilidades de cuadrícula, modelo de proyecto, códec de guardado, búsqueda/filtros, SHA-256, inspección de archivos, overrides y servicio de biblioteca).
+- El almacenamiento se prueba con dobles inyectados (`KeyValueStorage`, `MemoryLibraryStore`); IndexedDB real, `localStorage`, canvas y blob URLs solo se ejercitan en el navegador.
+- El manifiesto de recursos se valida contra los archivos reales de `public/assets/` (firma PNG/WAV, dimensiones, número de frames y miniaturas 128×128 en `public/assets/thumbs/`).
+- Las importaciones se prueban con bytes reales de los recursos generados (PNG 64×32, PNG 48×64, PNG 128×128 y WAV) y con archivos corruptos o fuera de límites (firmas, cabeceras, duración > 120 s, tamaño > 2 MB).
 - Las pruebas se ejecutan antes de declarar una tarea terminada; si algo no se pudo ejecutar, se indica explícitamente en `DEVELOPMENT_LOG.md`.
 - Los flujos que solo pueden comprobarse en navegador se listan como "verificación manual pendiente" hasta que exista E2E.
+
+## Verificación manual pendiente de la Fase 2 (navegador/móvil)
+1. Abrir `Biblioteca`: lista de 6 recursos incluidos con miniaturas, categorías y etiquetas; buscar ("heroe", "musica"), filtrar por categoría/etiqueta y marcar favoritos (persisten al recargar).
+2. Abrir el detalle: carga bajo demanda de imagen o audio; "Escuchar" reproduce y se detiene al salir.
+3. Importar un PNG propio (48×64 o 64×32) y un WAV PCM 16 bits: validaciones de error (archivo grande, formato raro, licencia sin elegir, derechos sin confirmar), duplicado por SHA-256, miniatura y persistencia tras recargar (IndexedDB).
+4. Aplicar música, sprite del protagonista y tileset desde el detalle: el juego se reinicia conservando la posición, usa el recurso y los ajustes siguen aplicados al recargar; "Restaurar proyecto original" vuelve a los recursos incluidos.
+5. Intentar eliminar un recurso importado en uso (debe bloquearse) y eliminarlo tras restaurar (debe desaparecer y no reaparecer al recargar).
+6. Escribir en el buscador y en el formulario con teclado: el personaje no debe moverse ni la página debe capturar W/A/S/D/espacios.
 
 ## Flujos críticos
 1. Crear proyecto.

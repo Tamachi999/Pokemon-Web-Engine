@@ -2,8 +2,8 @@
 // No contiene reglas de negocio: lee el modelo, construye tilemap/NPC/jugador y emite eventos.
 
 import Phaser from 'phaser';
-import { getResource } from '../../assets/library';
 import type { AnimationDef, MapNpc, Project, ProjectMap, TilesetDef } from '../../projects/model';
+import { collectProjectResourceIds } from '../../projects/resources';
 import { findMap } from '../../projects/validate';
 import {
   DIRECTION_VECTORS,
@@ -19,6 +19,7 @@ import {
   type GameSnapshot,
 } from '../../storage/saveCodec';
 import type { StudioBus } from '../events';
+import type { ResourceResolver } from '../resourceSource';
 
 export const RPG_SCENE_KEY = 'rpg-world';
 
@@ -26,6 +27,8 @@ export interface RpgSceneData {
   readonly project: Project;
   readonly bus: StudioBus;
   readonly save: GameSave | null;
+  readonly resolveResource: ResourceResolver;
+  readonly inputEnabled?: boolean;
 }
 
 type HeldKeys = Record<'W' | 'A' | 'S' | 'D' | 'E' | 'SPACE', Phaser.Input.Keyboard.Key>;
@@ -45,6 +48,9 @@ export class RpgScene extends Phaser.Scene {
   private readonly project: Project;
   private readonly bus: StudioBus;
   private readonly initialSave: GameSave | null;
+  private readonly resolveResource: ResourceResolver;
+  private readonly missingResources: string[] = [];
+  private startMusic: (() => void) | null = null;
 
   private mapDef: ProjectMap | null = null;
   private player: Phaser.Types.Physics.Arcade.SpriteWithDynamicBody | null = null;
@@ -59,34 +65,41 @@ export class RpgScene extends Phaser.Scene {
   private virtualDirection: Direction | null = null;
   private dialogueOpen = false;
   private ready = false;
+  private inputEnabled = true;
 
   constructor(data: RpgSceneData) {
     super({ key: RPG_SCENE_KEY });
     this.project = data.project;
     this.bus = data.bus;
     this.initialSave = data.save;
+    this.resolveResource = data.resolveResource;
+    this.inputEnabled = data.inputEnabled ?? true;
   }
 
   preload(): void {
-    for (const resourceId of this.project.resources) {
-      const resource = getResource(resourceId);
-      if (resource.category === 'spritesheet') {
-        const width = resource.dimensions?.frameWidth;
-        const height = resource.dimensions?.frameHeight;
-        if (!width || !height) {
-          throw new Error(`El spritesheet ${resourceId} no define frameWidth/frameHeight.`);
-        }
-        this.load.spritesheet(resourceId, resource.path, { frameWidth: width, frameHeight: height });
-      } else if (resource.category === 'tileset') {
-        this.load.image(resourceId, resource.path);
-      } else {
-        this.load.audio(resourceId, resource.path);
-      }
-    }
-
     this.load.on('loaderror', (file: { key?: string }) => {
       this.openBlockingDialogue(null, `No se pudo cargar el recurso "${file.key ?? 'desconocido'}".`);
     });
+
+    for (const resourceId of collectProjectResourceIds(this.project)) {
+      const source = this.resolveResource(resourceId);
+      if (!source) {
+        this.missingResources.push(resourceId);
+        continue;
+      }
+      if (source.category === 'spritesheet') {
+        const { frameWidth, frameHeight } = source;
+        if (!frameWidth || !frameHeight) {
+          this.missingResources.push(resourceId);
+          continue;
+        }
+        this.load.spritesheet(source.id, source.url, { frameWidth, frameHeight });
+      } else if (source.category === 'tileset') {
+        this.load.image(source.id, source.url);
+      } else {
+        this.load.audio(source.id, source.url);
+      }
+    }
   }
 
   create(): void {
@@ -112,6 +125,12 @@ export class RpgScene extends Phaser.Scene {
 
     this.ready = true;
     this.bus.emit('game:ready', { mapName: mapDef.name });
+    if (this.missingResources.length > 0) {
+      this.openBlockingDialogue(
+        null,
+        `No se pudieron encontrar estos recursos: ${this.missingResources.join(', ')}. Revisa la biblioteca.`,
+      );
+    }
   }
 
   update(): void {
@@ -120,6 +139,14 @@ export class RpgScene extends Phaser.Scene {
     const keys = this.heldKeys;
     const cursors = this.cursors;
     const body = this.player.body;
+
+    // La biblioteca u otra seccion tiene el foco: el personaje no responde al teclado.
+    if (!this.inputEnabled) {
+      body.setVelocity(0, 0);
+      this.stopWalking();
+      return;
+    }
+
     const interactPressed = Phaser.Input.Keyboard.JustDown(keys.E) || Phaser.Input.Keyboard.JustDown(keys.SPACE);
 
     // Con un dialogo abierto el personaje no se mueve; Interactuar lo cierra.
@@ -194,13 +221,35 @@ export class RpgScene extends Phaser.Scene {
 
   /** Direccion mantenida desde controles tactiles (null = ninguna). */
   setVirtualDirection(direction: Direction | null): void {
-    this.virtualDirection = this.dialogueOpen ? null : direction;
+    this.virtualDirection = this.dialogueOpen || !this.inputEnabled ? null : direction;
   }
 
   /** Pulsacion del boton tactil de interaccion. */
   triggerInteract(): void {
-    if (!this.ready) return;
+    if (!this.ready || !this.inputEnabled) return;
     this.interact();
+  }
+
+  /** Activa o desactiva el juego (p. ej. al abrir la biblioteca): entrada, musica y escala. */
+  setInputEnabled(enabled: boolean): void {
+    this.inputEnabled = enabled;
+    this.virtualDirection = null;
+    if (!enabled) {
+      if (this.player) {
+        this.player.body.setVelocity(0, 0);
+        this.stopWalking();
+      }
+      if (this.music?.isPlaying) this.music.pause();
+      return;
+    }
+    if (this.music) {
+      if (this.music.isPaused) this.music.resume();
+    } else {
+      // La musica pudo quedar pendiente porque el juego arranco en segundo plano.
+      this.startMusic?.();
+    }
+    // El contenedor pudo cambiar de tamano mientras estaba oculto (giro de pantalla).
+    this.scale.refresh();
   }
 
   /** Cierra el dialogo bloqueante actual (tocar el cuadro de texto). */
@@ -312,11 +361,13 @@ export class RpgScene extends Phaser.Scene {
     if (!keyboard) return;
     this.cursors = keyboard.createCursorKeys();
     this.heldKeys = keyboard.addKeys('W,A,S,D,E,SPACE') as HeldKeys;
+    // No interceptar estas teclas: la biblioteca tiene buscador y formularios.
+    keyboard.removeCapture('W,A,S,D,E,SPACE,UP,DOWN,LEFT,RIGHT');
   }
 
   private setupAudio(): void {
     const startMusic = (): void => {
-      if (this.music) return;
+      if (this.music || !this.inputEnabled) return;
       const resourceId = this.project.audio.musicResourceId;
       if (!this.cache.audio.exists(resourceId)) return;
       this.music = this.sound.add(resourceId, {
@@ -325,6 +376,7 @@ export class RpgScene extends Phaser.Scene {
       });
       this.music.play();
     };
+    this.startMusic = startMusic;
 
     if (this.sound.locked) {
       this.sound.once(Phaser.Sound.Events.UNLOCKED, startMusic);

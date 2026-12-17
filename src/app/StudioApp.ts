@@ -1,14 +1,27 @@
-// Capa de aplicacion (UI): construye el shell DOM, conecta botones con el motor y el guardado.
-// No conoce Phaser: solo usa el bus de eventos y el handle del juego.
+// Capa de aplicacion (UI): construye el shell DOM y conecta juego, guardado y
+// biblioteca. No conoce Phaser: solo usa el bus de eventos y el handle del juego.
 
 import type { StudioEvents } from '../engine/events';
-import { createRpgGame, type RpgGameHandle } from '../engine/rpgGame';
+import { createRpgGame, type EngineResourceSource, type RpgGameHandle } from '../engine/rpgGame';
+import { FavoritesStore } from '../library/favorites';
+import { IndexedDbLibraryStore, isIndexedDbAvailable } from '../library/indexedDbStore';
+import { LibraryService } from '../library/libraryService';
+import { MemoryLibraryStore, type LibraryStore } from '../library/stores';
 import type { Project } from '../projects/model';
+import {
+  EMPTY_OVERRIDES,
+  applyProjectOverrides,
+  isEmptyOverrides,
+  type ProjectOverrides,
+} from '../projects/overrides';
 import { createSampleProject } from '../projects/sampleProject';
 import { Emitter } from '../shared/emitter';
 import { isDirection, type Direction } from '../shared/grid';
-import { createSave } from '../storage/saveCodec';
+import { createSave, type GameSave } from '../storage/saveCodec';
 import { SaveStore, getBrowserStorage, type KeyValueStorage } from '../storage/saveStore';
+import { LibraryView } from './LibraryView';
+
+type StudioView = 'game' | 'library';
 
 const APP_TEMPLATE = `
   <div class="studio">
@@ -16,52 +29,79 @@ const APP_TEMPLATE = `
       <div class="brand">
         <span class="brand-dot" aria-hidden="true"></span>
         <span class="brand-name">Pokémon RPG Studio</span>
-        <span class="badge">Fase 1 · Prototipo</span>
+        <span class="badge">Fase 2 · Biblioteca</span>
       </div>
-      <div class="toolbar">
+      <nav class="view-tabs" role="tablist" aria-label="Secciones del estudio">
+        <button type="button" class="tab is-active" data-view="game" role="tab" aria-selected="true">Jugar</button>
+        <button type="button" class="tab" data-view="library" role="tab" aria-selected="false">Biblioteca</button>
+      </nav>
+      <div class="toolbar" data-role="game-toolbar">
         <button type="button" class="btn btn-primary" data-action="save">Guardar</button>
         <button type="button" class="btn" data-action="reset">Reiniciar</button>
       </div>
     </header>
-    <main class="stage">
-      <div class="game-frame">
-        <div class="game-container" data-role="game"></div>
-        <div class="dialogue" data-role="dialogue" hidden>
-          <span class="dialogue-speaker" data-role="speaker"></span>
-          <p class="dialogue-text" data-role="dialogue-text"></p>
-          <button type="button" class="dialogue-continue" data-role="dialogue-continue" hidden>
-            Continuar ▸
+    <main class="content">
+      <section class="stage game-view" data-role="game-view" aria-label="Juego">
+        <div class="game-frame">
+          <div class="game-container" data-role="game"></div>
+          <div class="dialogue" data-role="dialogue" hidden>
+            <span class="dialogue-speaker" data-role="speaker"></span>
+            <p class="dialogue-text" data-role="dialogue-text"></p>
+            <button type="button" class="dialogue-continue" data-role="dialogue-continue" hidden>
+              Continuar ▸
+            </button>
+          </div>
+          <div class="toast" data-role="toast" role="status" aria-live="polite" hidden></div>
+        </div>
+        <section class="touch-controls" data-role="touch-controls" aria-label="Controles táctiles">
+          <div class="dpad" role="group" aria-label="Movimiento">
+            <button type="button" class="pad pad-up" data-dir="up" aria-label="Arriba">▲</button>
+            <button type="button" class="pad pad-left" data-dir="left" aria-label="Izquierda">◀</button>
+            <button type="button" class="pad pad-right" data-dir="right" aria-label="Derecha">▶</button>
+            <button type="button" class="pad pad-down" data-dir="down" aria-label="Abajo">▼</button>
+          </div>
+          <button type="button" class="btn-interact" data-action="interact" aria-label="Interactuar">
+            <span class="btn-interact-key">E</span>
+            <small>Interactuar</small>
           </button>
-        </div>
-        <div class="toast" data-role="toast" role="status" aria-live="polite" hidden></div>
-      </div>
-      <section class="touch-controls" data-role="touch-controls" aria-label="Controles táctiles">
-        <div class="dpad" role="group" aria-label="Movimiento">
-          <button type="button" class="pad pad-up" data-dir="up" aria-label="Arriba">▲</button>
-          <button type="button" class="pad pad-left" data-dir="left" aria-label="Izquierda">◀</button>
-          <button type="button" class="pad pad-right" data-dir="right" aria-label="Derecha">▶</button>
-          <button type="button" class="pad pad-down" data-dir="down" aria-label="Abajo">▼</button>
-        </div>
-        <button type="button" class="btn-interact" data-action="interact" aria-label="Interactuar">
-          <span class="btn-interact-key">E</span>
-          <small>Interactuar</small>
-        </button>
+        </section>
+        <p class="help">
+          Toca la cruceta para moverte y <strong>Interactuar</strong> para hablar o examinar ·
+          Con teclado: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> y <kbd>E</kbd>/<kbd>Espacio</kbd> ·
+          El guardado se conserva en este navegador · Abre <strong>Biblioteca</strong> para explorar e importar recursos
+        </p>
       </section>
-      <p class="help">
-        Toca la cruceta para moverte y <strong>Interactuar</strong> para hablar o examinar ·
-        Con teclado: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> y <kbd>E</kbd>/<kbd>Espacio</kbd> ·
-        El guardado se conserva en este navegador
-      </p>
+      <section class="library-view" data-role="library-view" aria-label="Biblioteca de recursos" hidden></section>
     </main>
   </div>
 `;
 
+async function readPublicAssetBytes(path: string): Promise<Uint8Array | null> {
+  try {
+    const response = await fetch(path);
+    if (!response.ok) return null;
+    return new Uint8Array(await response.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
 export class StudioApp {
   private readonly bus = new Emitter<StudioEvents>();
-  private readonly project: Project = createSampleProject();
+  private readonly baseProject: Project = createSampleProject();
+  private project: Project = this.baseProject;
   private game: RpgGameHandle | null = null;
   private store: SaveStore | null = null;
+  private libraryService: LibraryService | null = null;
+  private libraryView: LibraryView | null = null;
+  private activeView: StudioView = 'game';
+  private suppressReadyToast = false;
+  private resetTouchDirections: () => void = () => undefined;
 
+  private gameView!: HTMLElement;
+  private libraryViewEl!: HTMLElement;
+  private gameToolbar!: HTMLDivElement;
+  private viewTabs: HTMLButtonElement[] = [];
   private gameContainer!: HTMLDivElement;
   private dirButtons: HTMLButtonElement[] = [];
   private dialogue!: HTMLDivElement;
@@ -78,9 +118,13 @@ export class StudioApp {
     private readonly storage: KeyValueStorage | null = getBrowserStorage(),
   ) {}
 
-  start(): void {
+  async start(): Promise<void> {
     this.root.innerHTML = APP_TEMPLATE;
 
+    this.gameView = this.mustQuery<HTMLElement>('[data-role="game-view"]');
+    this.libraryViewEl = this.mustQuery<HTMLElement>('[data-role="library-view"]');
+    this.gameToolbar = this.mustQuery<HTMLDivElement>('[data-role="game-toolbar"]');
+    this.viewTabs = [...this.root.querySelectorAll<HTMLButtonElement>('[data-view]')];
     this.gameContainer = this.mustQuery<HTMLDivElement>('[data-role="game"]');
     this.dirButtons = [...this.root.querySelectorAll<HTMLButtonElement>('[data-dir]')];
     this.dialogue = this.mustQuery<HTMLDivElement>('[data-role="dialogue"]');
@@ -89,10 +133,22 @@ export class StudioApp {
     this.dialogueContinueEl = this.mustQuery<HTMLButtonElement>('[data-role="dialogue-continue"]');
     this.toastEl = this.mustQuery<HTMLDivElement>('[data-role="toast"]');
 
+    this.setupViewTabs();
     this.dialogue.addEventListener('click', () => {
       if (this.dialogueContinueEl.hidden) return;
       this.game?.dismissDialogue();
     });
+
+    // Biblioteca: IndexedDB si esta disponible; si no, respaldo en memoria para la sesion.
+    const libraryStore = this.createLibraryStore();
+    this.libraryService = new LibraryService({
+      store: libraryStore,
+      fallbackStore: new MemoryLibraryStore(),
+      projectId: this.baseProject.projectId,
+      readBuiltinBytes: readPublicAssetBytes,
+    });
+    await this.libraryService.init();
+    this.project = applyProjectOverrides(this.baseProject, this.libraryService.getOverrides());
 
     this.store = this.storage ? new SaveStore(this.storage, this.project.projectId) : null;
     const initialSave = this.store?.load() ?? null;
@@ -100,6 +156,12 @@ export class StudioApp {
     this.bus.on('hud:message', ({ speaker, text, blocking }) => this.showMessage(speaker, text, blocking));
     this.bus.on('hud:dismiss', () => this.hideDialogue());
     this.bus.on('game:ready', () => {
+      // Sincroniza el control con la pestana activa (por si el juego tardo en arrancar).
+      this.game?.setInputEnabled(this.activeView === 'game');
+      if (this.suppressReadyToast) {
+        this.suppressReadyToast = false;
+        return;
+      }
       this.showToast(initialSave ? 'Partida cargada' : 'Nueva partida: explora y habla con Bruno');
       if (!this.store) {
         this.showMessage(null, 'Tu navegador no permite almacenamiento local: no se podrán guardar partidas.', false);
@@ -111,14 +173,118 @@ export class StudioApp {
     saveButton.addEventListener('click', () => this.saveGame());
     resetButton.addEventListener('click', () => this.resetGame());
 
+    this.mountGame(initialSave);
+    this.setupTouchControls();
+
+    const favoritesStore = this.storage ? new FavoritesStore(this.storage) : null;
+    this.libraryView = new LibraryView(this.libraryViewEl, {
+      service: this.libraryService,
+      favoritesStore,
+      getProject: () => this.project,
+      getBaseProject: () => this.baseProject,
+      applyOverrides: (overrides) => this.applyLibraryOverrides(overrides),
+    });
+    this.libraryView.init();
+    if (!this.libraryService.hasPersistentStorage()) {
+      this.libraryView.showListNotice(
+        'El almacenamiento de la biblioteca (IndexedDB) no está disponible: los recursos importados y los ajustes del proyecto solo durarán esta sesión.',
+        'error',
+      );
+    }
+  }
+
+  private createLibraryStore(): LibraryStore {
+    if (!isIndexedDbAvailable()) return new MemoryLibraryStore();
+    try {
+      return new IndexedDbLibraryStore();
+    } catch {
+      return new MemoryLibraryStore();
+    }
+  }
+
+  private setupViewTabs(): void {
+    for (const tab of this.viewTabs) {
+      tab.addEventListener('click', () => {
+        const view = tab.dataset.view;
+        if (view === 'game' || view === 'library') this.switchView(view);
+      });
+    }
+  }
+
+  private switchView(view: StudioView): void {
+    if (view === this.activeView) return;
+    this.activeView = view;
+    const showLibrary = view === 'library';
+
+    this.gameView.hidden = showLibrary;
+    this.libraryViewEl.hidden = !showLibrary;
+    this.gameToolbar.hidden = showLibrary;
+    for (const tab of this.viewTabs) {
+      const active = tab.dataset.view === view;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', String(active));
+    }
+
+    if (showLibrary) {
+      this.resetTouchDirections();
+      this.game?.setInputEnabled(false);
+      this.libraryView?.onShow();
+    } else {
+      this.libraryView?.onHide();
+      this.game?.setInputEnabled(true);
+    }
+  }
+
+  private resolveEngineResource(resourceId: string): EngineResourceSource | null {
+    const item = this.libraryService?.findItem(resourceId);
+    if (!item || item.previewUrl.length === 0) return null;
+    return {
+      id: item.id,
+      category: item.category,
+      url: item.previewUrl,
+      ...(item.dimensions?.frameWidth ? { frameWidth: item.dimensions.frameWidth } : {}),
+      ...(item.dimensions?.frameHeight ? { frameHeight: item.dimensions.frameHeight } : {}),
+    };
+  }
+
+  private mountGame(save: GameSave | null): void {
+    this.game?.destroy();
     this.game = createRpgGame({
       container: this.gameContainer,
       project: this.project,
-      save: initialSave,
+      save,
       bus: this.bus,
+      resolveResource: (resourceId) => this.resolveEngineResource(resourceId),
+      inputEnabled: this.activeView === 'game',
     });
+  }
 
-    this.setupTouchControls();
+  /** Aplica y persiste los ajustes de biblioteca; reinicia el juego conservando la posicion. */
+  private async applyLibraryOverrides(overrides: ProjectOverrides): Promise<{ ok: boolean; message: string }> {
+    const service = this.libraryService;
+    if (!service) return { ok: false, message: 'La biblioteca todavía no está lista.' };
+
+    const nextOverrides = isEmptyOverrides(overrides) ? EMPTY_OVERRIDES : overrides;
+    const saved = await service.setOverride(nextOverrides);
+    if (!saved) {
+      return { ok: false, message: 'No se pudo guardar la configuración del proyecto en este navegador.' };
+    }
+
+    const nextProject = applyProjectOverrides(this.baseProject, nextOverrides);
+    const snapshot = this.game?.getSnapshot() ?? null;
+    const save = snapshot ? createSave(this.project.projectId, snapshot, new Date().toISOString()) : null;
+
+    this.project = nextProject;
+    this.hideDialogue();
+    this.suppressReadyToast = true;
+    this.mountGame(save);
+
+    return {
+      ok: true,
+      message: isEmptyOverrides(nextOverrides)
+        ? 'Proyecto original restaurado. El juego se reinició con los recursos incluidos.'
+        : 'Aplicado al proyecto. El juego se reinició con los cambios.',
+    };
   }
 
   private setupTouchControls(): void {
@@ -132,6 +298,10 @@ export class StudioApp {
         const direction = button.dataset.dir;
         button.classList.toggle('is-pressed', current !== null && direction === current);
       }
+    };
+    this.resetTouchDirections = () => {
+      activeDirections.clear();
+      syncDirection();
     };
 
     for (const button of this.dirButtons) {

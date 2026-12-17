@@ -457,16 +457,79 @@ function generateSfxSave() {
 }
 
 // ---------------------------------------------------------------------------
+// Miniaturas ligeras 128x128 para la cuadricula de la biblioteca.
+// Se generan aparte para que el navegador no cargue los recursos completos.
+// ---------------------------------------------------------------------------
+
+const THUMB_SIZE = 128;
+const THUMB_BG = hex('#0e1621');
+
+function createImageThumbnail(source) {
+  const thumb = createCanvas(THUMB_SIZE, THUMB_SIZE);
+  fillRect(thumb, 0, 0, THUMB_SIZE, THUMB_SIZE, THUMB_BG);
+  // Escala entera mas grande que quepa: mantiene el pixel art nitido.
+  const scale = Math.max(1, Math.floor(Math.min(THUMB_SIZE / source.width, THUMB_SIZE / source.height)));
+  const ox = Math.floor((THUMB_SIZE - source.width * scale) / 2);
+  const oy = Math.floor((THUMB_SIZE - source.height * scale) / 2);
+  for (let y = 0; y < source.height; y++) {
+    for (let x = 0; x < source.width; x++) {
+      const i = (y * source.width + x) * 4;
+      if (source.data[i + 3] < 128) continue;
+      fillRect(thumb, ox + x * scale, oy + y * scale, scale, scale, [
+        source.data[i],
+        source.data[i + 1],
+        source.data[i + 2],
+        255,
+      ]);
+    }
+  }
+  return thumb;
+}
+
+function createWaveThumbnail(seed, accentHex) {
+  const thumb = createCanvas(THUMB_SIZE, THUMB_SIZE);
+  fillRect(thumb, 0, 0, THUMB_SIZE, THUMB_SIZE, THUMB_BG);
+  const rand = lcg(seed);
+  const accent = hex(accentHex);
+  const accentDim = [Math.floor(accent[0] * 0.55), Math.floor(accent[1] * 0.55), Math.floor(accent[2] * 0.55), 255];
+  const bars = 15;
+  const barWidth = 5;
+  const gap = 3;
+  const startX = Math.floor((THUMB_SIZE - (bars * barWidth + (bars - 1) * gap)) / 2);
+  for (let i = 0; i < bars; i++) {
+    const envelope = Math.sin(((i + 0.5) / bars) * Math.PI);
+    const height = Math.max(8, Math.round((18 + rand() * 64) * (0.45 + 0.55 * envelope)));
+    const x = startX + i * (barWidth + gap);
+    const y = Math.floor((THUMB_SIZE - height) / 2);
+    fillRect(thumb, x, y, barWidth, height, i % 2 === 0 ? accent : accentDim);
+  }
+  return thumb;
+}
+
+// ---------------------------------------------------------------------------
 // Escritura
 // ---------------------------------------------------------------------------
 
+const tilesetCanvas = generateTileset();
+const heroCanvas = generateSpritesheet(SPRITES.hero);
+const villagerCanvas = generateSpritesheet(SPRITES.villager);
+
 const outputs = [
-  ['tileset-overworld.png', encodePng(generateTileset())],
-  ['spritesheet-hero.png', encodePng(generateSpritesheet(SPRITES.hero))],
-  ['spritesheet-villager.png', encodePng(generateSpritesheet(SPRITES.villager))],
+  ['tileset-overworld.png', encodePng(tilesetCanvas)],
+  ['spritesheet-hero.png', encodePng(heroCanvas)],
+  ['spritesheet-villager.png', encodePng(villagerCanvas)],
   ['audio-town-theme.wav', generateTownTheme()],
   ['audio-interact.wav', generateSfxInteract()],
   ['audio-save.wav', generateSfxSave()],
+];
+
+const thumbnails = [
+  ['tileset-overworld.png', createImageThumbnail(tilesetCanvas)],
+  ['spritesheet-hero.png', createImageThumbnail(heroCanvas)],
+  ['spritesheet-villager.png', createImageThumbnail(villagerCanvas)],
+  ['audio-town-theme.png', createWaveThumbnail(11, '#4c8dff')],
+  ['audio-interact.png', createWaveThumbnail(22, '#65d38a')],
+  ['audio-save.png', createWaveThumbnail(33, '#ffb347')],
 ];
 
 mkdirSync(OUT_DIR, { recursive: true });
@@ -474,4 +537,12 @@ for (const [name, content] of outputs) {
   const target = join(OUT_DIR, name);
   writeFileSync(target, content);
   console.log(`generado ${name} (${content.length} bytes)`);
+}
+
+const THUMB_DIR = join(OUT_DIR, 'thumbs');
+mkdirSync(THUMB_DIR, { recursive: true });
+for (const [name, canvas] of thumbnails) {
+  const content = encodePng(canvas);
+  writeFileSync(join(THUMB_DIR, name), content);
+  console.log(`generado thumbs/${name} (${content.length} bytes)`);
 }

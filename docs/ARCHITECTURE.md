@@ -94,32 +94,65 @@ Mantenerlo fuera del núcleo inicial. Diseñar interfaces para sincronización f
 
 Registrar toda decisión importante en `DECISIONS.md`, incluyendo alternativas, consecuencias y fecha.
 
-## 11. Estructura implementada (Fase 1)
+## 11. Estructura implementada (Fases 1–2)
 
 ```text
 src/
 ├── main.ts                 punto de entrada: monta la app
 ├── app/
-│   ├── StudioApp.ts        shell DOM, botones y diálogos; no conoce Phaser
+│   ├── StudioApp.ts        shell DOM, pestañas Jugar/Biblioteca, guardado, ajustes y montaje del juego; no importa Phaser directamente
+│   ├── LibraryView.ts      UI de biblioteca (lista, filtros, favoritos, detalle, importación); solo DOM
+│   ├── thumbnails.ts       miniaturas 128×128 con canvas 2D para PNG importados
 │   └── styles.css
 ├── engine/
 │   ├── events.ts           StudioBus: eventos tipados motor -> UI
-│   ├── rpgGame.ts          fábrica de Phaser.Game y handle público
-│   └── scenes/RpgScene.ts  adaptador: tilemap, jugador, NPCs, cámara, audio, interacción
+│   ├── resourceSource.ts   EngineResourceSource, ResourceResolver y resolvedor del manifiesto incluido
+│   ├── rpgGame.ts          fábrica de Phaser.Game y handle público (incl. setInputEnabled)
+│   └── scenes/RpgScene.ts  adaptador: tilemap, jugador, NPCs, cámara, audio, interacción, carga por resolvedor
+├── library/
+│   ├── model.ts            LibraryItem e ImportedResourceRecord (versión 1)
+│   ├── catalog.ts          catálogo común incluidos + importados
+│   ├── query.ts            normalización, etiquetas, búsqueda y filtros puros
+│   ├── sha256.ts           SHA-256 puro en JS (sin Web Crypto)
+│   ├── importResource.ts   inspección PNG/WAV, validación de metadatos, IDs y parseo de registros
+│   ├── stores.ts           contratos de almacén y MemoryLibraryStore
+│   ├── indexedDbStore.ts   LibraryStore sobre IndexedDB ("pokemon-rpg-studio" v1)
+│   ├── favorites.ts        favoritos en localStorage (preferencia de UI)
+│   └── libraryService.ts   alta/baja de importados, duplicados, overrides y respaldo en memoria
 ├── projects/
 │   ├── model.ts            modelo versionado (formato v1, independiente de Phaser)
 │   ├── validate.ts         validación estricta de datos no confiables
-│   └── sampleProject.ts    proyecto "starter-pradera" (mapa ASCII 20x15)
-├── assets/library.ts       manifiesto de biblioteca (IDs, metadatos, licencia MIT)
+│   ├── sampleProject.ts    proyecto "starter-pradera" (mapa ASCII 20x15)
+│   ├── resources.ts        IDs de recursos necesarios para ejecutar un proyecto
+│   └── overrides.ts        ajustes de proyecto (música, sprite, tileset) y compatibilidad
+├── assets/library.ts       manifiesto de biblioteca (IDs, metadatos, miniaturas, licencia MIT)
 ├── storage/
 │   ├── saveCodec.ts        serialización/validación/migración pura del guardado
 │   └── saveStore.ts        almacén sobre Storage inyectable (localStorage en navegador)
 └── shared/
     ├── grid.ts             direcciones, tiles y conversiones de coordenadas
     └── emitter.ts          emisor de eventos tipado
-tools/assets/generate-assets.mjs  generador determinista de PNG/WAV originales
-tests/unit/                       pruebas Vitest de dominio, guardado y recursos
-public/assets/                    recursos generados (MIT)
+tools/assets/generate-assets.mjs  generador determinista de PNG/WAV originales y miniaturas
+tests/unit/                       pruebas Vitest de dominio, guardado, recursos y biblioteca
+public/assets/                    recursos generados (MIT); public/assets/thumbs/ miniaturas 128×128
 ```
 
-Reglas respetadas en Fase 1: la UI no importa Phaser; el dominio (`projects`, `storage`, `shared`, `assets`) no depende del DOM ni de Phaser; la escena consume datos de proyecto y referencias de recursos por ID.
+Reglas respetadas:
+- la UI (`app/`) no importa Phaser; usa el bus de eventos y `RpgGameHandle`;
+- el dominio (`library/`, `projects/`, `storage/`, `shared/`, `assets/`) es puro y no depende del DOM ni de Phaser (las funciones de navegador se inyectan: almacén, creación de blob URLs, lectura de recursos);
+- el motor consume IDs de recurso resueltos por un `ResourceResolver` inyectado desde la aplicación; no conoce IndexedDB ni la biblioteca.
+
+## 12. Flujo de la biblioteca (Fase 2)
+
+1. `StudioApp.start()` abre la biblioteca (`LibraryService.init()`): lista de importados y ajustes del proyecto desde IndexedDB; si el almacén falla, usa `MemoryLibraryStore` para la sesión y muestra un aviso.
+2. `LibraryView` consulta `LibraryService.items` (incluidos + importados) y filtra en memoria con `filterLibraryItems`. Las tarjetas cargan solo miniaturas; el detalle carga la imagen completa o crea el `Audio` al pulsar "Escuchar".
+3. Importar: se lee el archivo como bytes, se inspecciona la firma/formato, se validan los metadatos, se calcula SHA-256 para evitar duplicados (incluidos e importados) y se guarda el registro con su `Blob` en IndexedDB. El PNG obtiene miniatura con canvas; el WAV usa icono de respaldo.
+4. Usar en el proyecto: `LibraryView` construye `ProjectOverrides` y llama a `StudioApp.applyLibraryOverrides()`. El servicio persiste los ajustes en IndexedDB; se aplican sobre el proyecto base con `applyProjectOverrides`, se toma el snapshot actual del juego y se vuelve a montar Phaser con ese guardado. `collectProjectResourceIds` + `ResourceResolver` cargan los recursos efectivos (incluidos o blob URLs de importados).
+5. La pestaña activa controla el juego: en Biblioteca se desactiva la entrada y se pausa la música (`setInputEnabled(false)`), y se retiran las capturas de teclado para poder escribir en el buscador y los formularios.
+6. Eliminar un importado solo se permite si ningún ajuste del proyecto lo usa; también se borra de favoritos y se revoca su blob URL.
+
+## 13. Límites conocidos de persistencia (Fase 2)
+
+- Los recursos importados y los ajustes viven en el IndexedDB del navegador actual; todavía no hay exportación/importación de proyectos ni copias de seguridad (Fase 7).
+- Los ajustes de proyecto son un mecanismo acotado a tres ranuras mientras no exista editor (Fase 3); no sustituyen al modelo completo de datos de proyecto.
+- IndexedDB y `canvas.toDataURL()` no se ejecutan en Node: se verifican indirectamente con dobles y requieren comprobación manual en navegador. El Service Worker/offline completo sigue pendiente (D-005).
