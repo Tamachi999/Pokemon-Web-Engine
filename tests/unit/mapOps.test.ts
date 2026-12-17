@@ -342,6 +342,37 @@ describe('NPC, carteles e inicio', () => {
     expect(updateNpcInMap(base, STARTER_MAP_ID, 'no-existe', { name: 'A' }).ok).toBe(false);
   });
 
+  it('asigna y quita la tienda de un NPC validando que exista', () => {
+    const base = createSampleProject();
+    expect(mapOf(base).npcs.find((npc) => npc.id === 'npc-tendera')?.shopId).toBe('tienda-pueblo');
+    const added = addNpcToMap(base, STARTER_MAP_ID, {
+      name: 'Vendedor',
+      spriteResourceId: 'spritesheet-villager',
+      tileX: 4,
+      tileY: 4,
+      lines: ['Hola'],
+      shopId: 'tienda-pueblo',
+    });
+    expect(added.ok).toBe(true);
+    if (!added.ok) return;
+    expect(mapOf(added.project).npcs.find((npc) => npc.id === added.entityId)?.shopId).toBe('tienda-pueblo');
+    expect(
+      addNpcToMap(base, STARTER_MAP_ID, {
+        name: 'Falso',
+        spriteResourceId: 'spritesheet-villager',
+        tileX: 5,
+        tileY: 5,
+        lines: ['Hola'],
+        shopId: 'no-existe',
+      }).ok,
+    ).toBe(false);
+    expect(updateNpcInMap(added.project, STARTER_MAP_ID, added.entityId, { shopId: 'no-existe' }).ok).toBe(false);
+    const cleared = expectOk(updateNpcInMap(added.project, STARTER_MAP_ID, added.entityId, { shopId: null }));
+    expect(mapOf(cleared).npcs.find((npc) => npc.id === added.entityId)?.shopId).toBeUndefined();
+    const removed = expectOk(removeNpcFromMap(cleared, STARTER_MAP_ID, added.entityId));
+    expect(mapOf(removed).npcs.some((npc) => npc.id === added.entityId)).toBe(false);
+  });
+
   it('crea, edita, mueve y elimina carteles', () => {
     const base = createSampleProject();
     const added = addSignToMap(base, STARTER_MAP_ID, { text: ' Salida al norte ', tileX: 2, tileY: 2 });

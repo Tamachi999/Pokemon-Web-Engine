@@ -3515,3 +3515,101 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
     flex: 1 1 auto;
   }
 }
+
+/* Editor de datos RPG (pestaña Datos RPG) */
+.rd-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rd-tab {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #131d2b;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.rd-tab.is-active {
+  color: var(--text);
+  border-color: #6ea8ff;
+  background: rgba(76, 141, 255, 0.18);
+}
+
+.rd-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rd-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.rd-layout-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rd-list-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rd-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-height: 34px;
+  align-items: center;
+}
+
+.rd-three {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.rd-objective,
+.rd-encounter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #121c29;
+}
+
+.rd-objective .lib-field,
+.rd-encounter-row .lib-field {
+  flex: 1 1 110px;
+  min-width: 0;
+}
+
+.rd-objective .btn,
+.rd-encounter-row .btn {
+  min-height: 34px;
+}
+
+@media (max-width: 599px) {
+  .rd-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rd-three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

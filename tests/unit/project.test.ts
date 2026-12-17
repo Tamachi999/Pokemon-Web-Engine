@@ -277,6 +277,24 @@ describe('datos RPG del proyecto (formato v3)', () => {
     const zeroWeight = clone(createSampleProject());
     (zeroWeight.maps[0]!.encounters![0] as unknown as { weight: number }).weight = 0;
     expect(validateProject(zeroWeight).ok).toBe(false);
+
+    // shopId de NPC: valido si la tienda existe; error claro si no.
+    const sample = createSampleProject();
+    expect(sample.maps[0]?.npcs.find((npc) => npc.id === 'npc-tendera')?.shopId).toBe('tienda-pueblo');
+    const badShop = clone(createSampleProject());
+    (badShop.maps[0]!.npcs.find((npc) => npc.id === 'npc-tendera') as unknown as { shopId: string }).shopId = 'fantasma';
+    const shopResult = validateProject(badShop);
+    expect(shopResult.ok).toBe(false);
+    if (!shopResult.ok) expect(shopResult.errors.join(' ')).toMatch(/shopId: tienda inexistente/);
+    const v2WithShop = clone(createSampleProject()) as unknown as Record<string, unknown>;
+    v2WithShop.formatVersion = 2;
+    for (const key of ['creatureTypes', 'moves', 'creatures', 'items', 'shops', 'quests', 'economy']) delete v2WithShop[key];
+    delete ((v2WithShop.maps as Record<string, unknown>[])[0]!).encounters;
+    const migrated = parseProject(v2WithShop);
+    expect(migrated.ok).toBe(true);
+    if (migrated.ok) {
+      expect(migrated.project.maps[0]?.npcs.some((npc) => 'shopId' in npc)).toBe(false);
+    }
   });
 
   it('rechaza ciclos de evolucion y evoluciones a criaturas inexistentes', () => {

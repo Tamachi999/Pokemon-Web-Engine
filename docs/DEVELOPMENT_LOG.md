@@ -287,5 +287,34 @@
 - **Verificación automática:** `npm run typecheck` sin errores; `npm test` 17 archivos / 205 pruebas en verde; `npm run build` correcto; servidor Vite 200.
 - **Pendientes:** verificación manual en el móvil de toda la Fase 4 (lista consolidada en `docs/TESTING.md`); extras opcionales (exportar recursos no usados/favoritos, ZIP, vista previa previa a importar).
 
+## Sesión 22 — Fase 5: modelo de criaturas y editor de criaturas (2026-12-17)
+- **Motivo:** iniciar la Fase 5 por el modelo de datos y su editor (D-027), antes de implementar el bucle jugable.
+- **Decisión (D-027):** proyecto en formato v3 con `creatureTypes`, `moves`, `creatures`, `items`, `shops`, `quests`, `economy` y `ProjectMap.encounters?`; validación completa, migración v1/v2 → v3 y proyecto de ejemplo con datos originales (tipos normal/fuego/agua/planta, 8 movimientos, 4 criaturas originales con evolución Brote → Frondoso, objetos, tienda, misión «Primer equipo» y encuentros en la pradera).
+- **Lógica pura (`src/editor/creatureOps.ts`):** normalización/unicidad de IDs, usos, criatura vacía, guardar/eliminar/duplicar con validación del proyecto y recursos conocidos. Nuevas 8 pruebas en `tests/unit/creatureOps.test.ts`; ampliadas las pruebas de proyecto y migración.
+- **Vista (`src/app/CreatureEditorView.ts`):** pestaña **Criaturas** con lista, alta/duplicado/eliminación, ID inmutable, tipos (1–2), estadísticas, captura, experiencia base, crecimiento, rareza, hábitat, learnset/evoluciones editables por filas, crianza, sprite/sonido opcionales, vista previa y guardado en el borrador.
+- **Shell y estilos (`src/app/StudioApp.ts`, `src/app/styles.css`):** pestaña **Criaturas**, sección `creatures-view`, sincronización con el borrador, rama del Inspector y estilos `.cr-*`.
+- **Documentación:** D-027, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/TESTING.md`, `README.md` y este registro.
+- **Verificación automática:** `npm run typecheck` sin errores; `npm test` 18 archivos / 221 pruebas en verde; `npm run build` correcto.
+- **Pendientes:** verificación manual en el móvil del editor de criaturas.
+
+## Sesión 23 — Fase 5: bucle RPG jugable, guardado v2 y tienda en NPC (2026-12-17)
+- **Motivo:** hacer jugable el modelo RPG editable: encuentros, captura, inventario, misiones, experiencia/evolución, crianza, economía/tiendas y su persistencia.
+- **Decisión (D-028):** lógica pura en `src/rpg/` (`creatureLogic.ts`, `inventory.ts`, `quests.ts`, `breeding.ts`, `gameState.ts`), estado RPG conservado por `RpgScene` con eventos `rpg:state`, `rpg:encounter` y `rpg:shop`, acciones en `RpgGameHandle`, interfaz HUD/encuentro/paneles/tienda en `StudioApp`, guardado v2 validado que migra v1 con estado RPG vacío, y `MapNpc.shopId?` validado para que un NPC abra una tienda (Tendera Marta en el ejemplo).
+- **Lógica y pruebas:** nuevas pruebas en `tests/unit/creatureLogic.test.ts` (13), `tests/unit/rpgSystems.test.ts` (20: inventario/economía, misiones, estado RPG, captura, visitas, experiencia, crianza y tiendas) y `tests/unit/save.test.ts` (14, con v1 → v2 y rechazo de estados corruptos). `src/projects/validate.ts` migra v2 descartando `shopId` desconocidos.
+- **Motor (`src/engine/scenes/RpgScene.ts`, `events.ts`, `rpgGame.ts`):** estado inicial con la primera criatura a nivel 5 y mochila inicial, visitas de mapa, charla con misiones, apertura de tienda, encuentro al pisar hierba (20 %), captura/huida, uso de objetos, cambio de activo, cría y eclosión por píxeles caminados, pausa del jugador con encuentro/modal.
+- **Interfaz (`src/app/StudioApp.ts`, `src/app/styles.css`):** barra RPG sobre los controles táctiles, superposiciones de encuentro, panel Equipo/Mochila/Misiones/Crianza y tienda, avisos y registro; estilos `.rpg-*`.
+- **Documentación:** D-028, `docs/ARCHITECTURE.md` (sección 23), `docs/ROADMAP.md`, `docs/TESTING.md`, `README.md` y este registro.
+- **Verificación automática:** `npm run typecheck` sin errores; `npm test` 20 archivos / 256 pruebas en verde; `npm run build` correcto.
+- **Pendientes:** combate completo (Fase 6), verificación manual del bucle en el móvil.
+
+## Sesión 24 — Fase 5: pestaña Datos RPG y tienda en el formulario de NPC (2026-12-17)
+- **Motivo:** completar «datos editables» del bucle RPG permitiendo editar desde la interfaz tipos, movimientos, objetos, tiendas, misiones, economía y encuentros, y asignar tienda a un NPC.
+- **Decisión (D-029):** pestaña **Datos RPG** con siete sub-secciones sobre el borrador del editor de mapas y operaciones puras en `src/editor/rpgOps.ts`; selector «Tienda que abre al hablar» en el formulario de NPC con validación en `addNpcToMap`/`updateNpcInMap`.
+- **Lógica y pruebas:** `tests/unit/rpgOps.test.ts` (9 pruebas: IDs, tipos, movimientos, objetos, tiendas, misiones, economía y encuentros) y pruebas nuevas de `shopId` en `tests/unit/mapOps.test.ts` y `tests/unit/project.test.ts` (validación y migración v2).
+- **Vista y shell (`src/app/RpgDataEditorView.ts`, `src/app/MapEditorView.ts`, `src/app/StudioApp.ts`, `src/app/styles.css`):** editor con listas, formularios, confirmaciones y guardas de uso; pestaña **Datos RPG**, sincronización con el borrador, rama del Inspector y estilos `.rd-*`.
+- **Documentación:** D-029, `docs/ARCHITECTURE.md` (sección 24), `docs/ROADMAP.md` (Fase 5 implementada con verificación manual pendiente), `docs/TESTING.md`, `README.md` y este registro.
+- **Verificación automática:** `npm run typecheck` sin errores; `npm test` 21 archivos / 266 pruebas en verde; `npm run build` correcto; servidor Vite 200.
+- **Pendientes:** verificación manual de la Fase 5 en el móvil (lista consolidada en `docs/TESTING.md`); Fase 4 sigue pendiente de verificación manual.
+
 ## Próxima tarea concreta
-Verificación manual de la Fase 4 en el móvil con la lista consolidada de `docs/TESTING.md`; cuando el usuario la acepte, iniciar la Fase 5 (sistemas RPG) por el modelo de criaturas.
+Verificación manual en el móvil de la Fase 5 con la lista consolidada de `docs/TESTING.md` (y de la Fase 4 si sigue pendiente); cuando el usuario la acepte, iniciar la Fase 6 (combate y eventos) por el motor de combate desacoplado de la UI.

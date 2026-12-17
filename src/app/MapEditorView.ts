@@ -1864,8 +1864,16 @@ export class MapEditorView {
       spriteOptions.push({ value: '', label: 'Sin spritesheets en la biblioteca' });
     }
     const defaultSprite = existing?.spriteResourceId ?? spriteOptions[0]?.value ?? '';
+    const shopOptions: { value: string; label: string }[] = [
+      { value: '', label: 'Sin tienda' },
+      ...this.draft.shops.map((shop) => ({ value: shop.id, label: `${shop.name} (${shop.id})` })),
+    ];
+    if (existing?.shopId && !shopOptions.some((option) => option.value === existing.shopId)) {
+      shopOptions.push({ value: existing.shopId, label: `${existing.shopId} (no existe en el borrador)` });
+    }
 
     const nameInput = textInput({ maxlength: '60', placeholder: 'Nombre del NPC' }, existing?.name ?? '');
+    const shopSelect = selectInput(shopOptions, existing?.shopId ?? '');
     const spriteSelect = selectInput(spriteOptions, defaultSprite);
     const directionSelect = selectInput(
       DIRECTIONS.map((direction) => ({ value: direction, label: DIRECTION_LABELS[direction] })),
@@ -1905,6 +1913,7 @@ export class MapEditorView {
       }
       const lines = linesInput.value.split(/\r?\n/);
       const spriteResourceId = spriteSelect.value;
+      const shopId = shopSelect.value;
 
       if (existing) {
         // Operaciones puras encadenadas sobre un candidato: si algo falla no se aplica nada.
@@ -1914,6 +1923,7 @@ export class MapEditorView {
           direction,
           idleFrame,
           lines,
+          shopId,
         });
         if (!updated.ok) {
           setFormError(updated.error);
@@ -1947,6 +1957,7 @@ export class MapEditorView {
         direction,
         idleFrame,
         lines,
+        shopId,
       });
       if (!added.ok) {
         setFormError(added.error);
@@ -1971,6 +1982,7 @@ export class MapEditorView {
       el('div', { class: 'ed-inline-row' }, field('Dirección', directionSelect), field('Fotograma en reposo', idleInput)),
       el('div', { class: 'ed-inline-row' }, field('Casilla X', xInput), field('Casilla Y', yInput)),
       field('Diálogo', linesInput, 'Una línea por párrafo (máximo 8; las líneas vacías se ignoran).'),
+      field('Tienda que abre al hablar', shopSelect, 'Opcional. Se elige entre las tiendas creadas en la pestaña Datos RPG → Tiendas.'),
       errorEl,
       el('div', { class: 'ed-button-row' }, submitBtn, cancelBtn, ...(existing ? [this.createDeleteEntityButton('npc', existing.id, existing.name)] : [])),
     );

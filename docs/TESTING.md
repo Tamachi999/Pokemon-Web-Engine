@@ -10,14 +10,15 @@ Verificar que las funcionalidades son reales, persistentes y compatibles, no sol
 - Rendimiento: carga de mapas, sprites, audio y bibliotecas grandes.
 - Compatibilidad: navegadores de escritorio y móviles objetivo.
 
-## Herramientas (Fases 1–4)
-- **Vitest 5.1.2** en entorno `node`: `npm test` (13 archivos, 166 pruebas en la Fase 4).
+## Herramientas (Fases 1–5)
+- **Vitest 5.1.2** en entorno `node`: `npm test` (21 archivos, 266 pruebas en la Fase 5).
 - **TypeScript 6.0.3** en modo estricto: `npm run typecheck`.
 - **Vite 8.4.4**: `npm run build` y `npm run preview` para comprobar el build servido.
 - **E2E:** pendiente de adoptar Playwright (D-008); no instalado en Termux. La verificación visual se realiza manualmente con `npm run dev` en el navegador.
 
 ## Reglas de prueba
 - La lógica pura se prueba sin DOM ni Phaser (utilidades de cuadrícula, modelo de proyecto, validación/migración de proyectos, operaciones del editor de mapas, conexiones entre mapas, operaciones del editor de pixel art con selección/portapapeles y capas, operaciones de fotogramas del spritesheet (rejilla configurable y hoja 48×64), codificador PNG verificado con `node:zlib.inflateSync`, códec de guardado, búsqueda/filtros, SHA-256, inspección de archivos, overrides y servicio de biblioteca incluida la actualización de importados).
+- La lógica RPG pura se prueba sin DOM ni Phaser: estadísticas por nivel, curvas de experiencia, aprendizaje/evolución, eficacia de tipos, probabilidad de captura, encuentros ponderados, mochila/economía, misiones y recompensas, equipo/caja, crianza/eclosión, compra en tiendas, operaciones de edición `rpgOps`, validación/migración del proyecto v3 y códec de guardado v2 (incluida la migración v1 → v2 y el rechazo de estados RPG corruptos).
 - El almacenamiento se prueba con dobles inyectados (`KeyValueStorage`, `MemoryLibraryStore`, `MemoryProjectStore`); IndexedDB real, `localStorage`, canvas, punteros táctiles y blob URLs solo se ejercitan en el navegador.
 - El manifiesto de recursos se valida contra los archivos reales de `public/assets/` (firma PNG/WAV, dimensiones, número de frames y miniaturas 128×128 en `public/assets/thumbs/`).
 - Las importaciones se prueban con bytes reales de los recursos generados (PNG 64×32, PNG 48×64, PNG 128×128 y WAV) y con archivos corruptos o fuera de límites (firmas, cabeceras, duración > 120 s, tamaño > 2 MB en imágenes y > 24 MB en audio). Los contenedores MP3, OGG, M4A y FLAC se prueban con bytes sintéticos válidos y con casos rechazados (OGG sin Vorbis/Opus, MP4 con vídeo, M4A sin pista de audio, FLAC/ID3 truncados). La comprobación de reproducción con `Audio` y la medición de duración en navegador quedan dentro de la verificación manual.
@@ -119,8 +120,31 @@ Una tarea solo se considera terminada si:
 4. **Rechazos:** intentar importar un JSON que no sea un paquete, uno con `version` distinta, uno con `dataBase64` corrupto o truncado, uno con un recurso manipulado (el SHA-256 no coincide: debe rechazarse al restaurar), uno con un ajuste que apunte a un recurso ausente o incompatible y uno con el proyecto inválido; en todos los casos debe mostrarse un error claro sin modificar el proyecto ni la biblioteca actuales.
 5. **Límites:** archivos de más de 100 MB se rechazan antes de leerlos; un paquete con más de 256 recursos o más de 64 MB de recursos se rechaza al validar. Comprobar que exportar un proyecto sin recursos importados genera un JSON pequeño que también se reimporta correctamente.
 
+
+## Verificación manual pendiente de la Fase 5 (navegador/móvil)
+1. **Partida nueva:** pulsar «Reiniciar» en Jugar y comprobar la barra RPG: criatura inicial Brote a nivel 5 con PS y tipos, 1000 monedas, 0/3 huevos y misiones 0/1; botones Equipo, Mochila, Misiones y Crianza.
+2. **Equipo y mochila:** abrir Equipo (lista, criatura activa, estadísticas, caja si hay), Mochila (dinero, 5 esferas de captura, 3 pociones; usar una poción con PS llenos debe rechazarse con aviso) y Misiones (objetivos de captura y visita, recompensa 500 monedas y 3 esferas). Comprobar que el personaje no se mueve mientras el panel está abierto y que «Cerrar» devuelve el control.
+3. **Encuentros y captura:** caminar por la hierba (tiles de hierba de la pradera) hasta que aparezca un encuentro salvaje; comprobar nombre, nivel, tipos, descripción y probabilidad de captura. Lanzar esferas hasta capturar (la criatura pasa al equipo o a la caja si hay 6, se registra la misión y se gana experiencia) y probar también «Huir». Con 0 esferas debe indicarse que no hay esferas y permitir huir.
+4. **Subida de nivel y evolución:** capturar varias criaturas para que Brote gane experiencia y suba de nivel (comprobar estadísticas y PS actualizados, movimientos nuevos hasta 4) y, si se alcanza el nivel 16, la evolución a Frondoso. Probar el objeto Piedra de evolución sobre una criatura activa que pueda evolucionar y comprobar el rechazo en una que no.
+5. **Misiones:** completar «Primer equipo» (capturar un Brote y visitar la pradera) y comprobar que la misión pasa a Completada, se entregan las 500 monedas y 3 esferas una sola vez y el contador de la barra pasa a 1/1.
+6. **Tienda:** hablar con Tendera Marta (12,6) mirando hacia ella: aparece el diálogo y se abre la «Tienda del pueblo»; comprar poción y esfera de captura, comprobar descuento de dinero, aumento de cantidad en mochila y bloqueo del botón si no hay dinero o se llega a 999. Cerrar la tienda y comprobar que el control vuelve.
+7. **Crianza:** con dos criaturas compatibles en el equipo (p. ej. Brote y Frondoso, grupo planta) abrir Crianza, elegir progenitores A y B y criar un huevo; comprobar mensaje con movimientos heredados, huevo en la lista con pasos restantes y máximo de 3 huevos. Caminar hasta eclosionar: el bebé aparece en el equipo (o en la caja si hay 6) y se muestra el aviso.
+8. **Guardado v2:** con progreso RPG (capturas, nivel, dinero, misiones, huevo) pulsar Guardar, recargar la página y comprobar que se conservan equipo, caja, mochila, dinero, misiones, mapas visitados y huevos. Comprobar que un guardado v1 antiguo (si existe) se migra sin errores y arranca con la partida inicial.
+9. **Editor de criaturas:** en la pestaña Criaturas crear una criatura con tipos, estadísticas, learnset y evolución; comprobar errores de validación (ID duplicado, sin tipos, evolución a criatura inexistente o en ciclo, learnset vacío), duplicar, eliminar solo si no está en uso, y que los cambios pasan a Datos RPG y al juego tras Guardar/Probar mapa.
+10. **Editor de datos RPG:** en la pestaña Datos RPG probar cada sección: crear/editar/eliminar tipo, movimiento, objeto (cada categoría con su efecto), tienda (marcar objetos), misión (añadir/quitar objetivos de los cuatro tipos y recompensas), economía (dinero inicial y moneda) y encuentros por mapa (añadir/quitar filas, niveles invertidos, peso 0, guardar lista vacía). Comprobar avisos de error, guardas de borrado en uso, Deshacer/Rehacer en Mapa y que todo se guarda con el proyecto.
+11. **NPC con tienda:** en Mapa editar un NPC, asignarle una tienda con el selector, guardar, pulsar «Probar mapa» y comprobar que al hablarle se abre esa tienda; volver a «Sin tienda» y comprobar que vuelve al diálogo normal. Intentar eliminar una tienda usada por un NPC (debe bloquearse).
+12. **Portabilidad:** exportar el proyecto con criaturas, datos RPG y encuentros editados e importarlo de nuevo; comprobar que todo se conserva y que el juego funciona con los datos importados.
+
+## Lista consolidada de verificación manual pendiente (Fase 5)
+- [ ] Barra RPG, panel Equipo/Mochila/Misiones/Crianza y bloqueo de movimiento con modales abiertos.
+- [ ] Encuentros en hierba, captura con éxito/fallo/huida, caja al superar 6 criaturas y experiencia/subida de nivel/evolución.
+- [ ] Misión «Primer equipo», recompensa única y tienda de Tendera Marta (compra, dinero insuficiente, stock).
+- [ ] Crianza: compatibilidad, huevo, pasos y eclosión al equipo o a la caja.
+- [ ] Guardado v2 y migración de un guardado v1 real.
+- [ ] Pestaña **Criaturas**, pestaña **Datos RPG** (7 secciones), selector de tienda en NPC y exportación/importación portable con datos RPG.
+
 ## Lista consolidada de verificación manual pendiente (Fase 4)
-- [ ] Layout tipo Unity en escritorio (≥1024 px), horizontal (600–1023 px) y cajones en móvil vertical (<600 px), con las nuevas pestañas **Animación** y **Audio** visibles y desplazables en la barra de pestañas.
+- [ ] Layout tipo Unity en escritorio (≥1024 px), horizontal (600–1023 px) y cajones en móvil vertical (<600 px), con las nuevas pestañas **Animación**, **Audio**, **Criaturas** y **Datos RPG** visibles y desplazables en la barra de pestañas.
 - [ ] Editor de pixel art, sprites y tilesets: herramientas táctiles, selección/portapapeles, capas, rejillas configurables, guardado en el mismo recurso y restauración del original, bloqueo de ranuras y rechazo de PNG >512 px.
 - [ ] Editor de mapas: pintar/borrar, entidades, conexiones, guardar/descartar y Deshacer/Rehacer (D-023).
 - [ ] Editor de animaciones (secciones anteriores de este documento): lista, formulario, rejilla, reproducción/onion skin, línea de tiempo, cuatro direcciones, protagonista, exportación PNG/JSON y guardado del proyecto.

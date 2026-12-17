@@ -74,18 +74,19 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 **Estado:** IMPLEMENTADO, VERIFICACIÓN MANUAL PENDIENTE (2026-12-17). Completados el espacio de trabajo tipo Unity base (D-016), el editor de pixel art con selección, capas e importación/exportación PNG (D-017/D-018/D-019), el editor de sprites con rejilla configurable (D-020/D-021), el editor de tilesets con rejilla configurable (D-022), deshacer/rehacer en el editor de mapas (D-023), el editor de animaciones (D-024), el editor de audio con música por mapa (D-025) y la importación/exportación de proyectos (D-026); evidencia: `npm run typecheck` sin errores, `npm test` 17 archivos / 205 pruebas en verde, `npm run build` correcto y servidor Vite (200). **Verificación manual pendiente** en el navegador/móvil (lista consolidada en `docs/TESTING.md`) para dar la fase por aceptada.
 
 ## Fase 5 — Sistemas RPG
-- [ ] Modelo de criaturas.
-- [ ] Editor de criaturas.
-- [ ] Encuentros.
-- [ ] Captura.
-- [ ] Inventario.
-- [ ] Diálogos y NPC.
-- [ ] Misiones.
-- [ ] Experiencia y evolución.
-- [ ] Crianza.
-- [ ] Economía y tiendas.
+- [x] Modelo de criaturas (D-027): formato de proyecto v3 con tipos, movimientos, criaturas (estadísticas base, tipos, tasa de captura, experiencia base, curva de crecimiento, learnset, evoluciones, rareza, hábitat, crianza, sprite/sonido opcionales), objetos, tiendas, misiones, economía y encuentros por mapa; validación completa y migración v1/v2 → v3.
+- [x] Editor de criaturas (D-027): pestaña **Criaturas** con lista, alta/duplicado/eliminación, tipos, estadísticas, captura, crecimiento, learnset, evoluciones, crianza, sprite/sonido, vista previa y guardado en el borrador.
+- [x] Encuentros (D-028/D-029): encuentros ponderados por mapa editables en **Datos RPG → Encuentros**; al pisar hierba (tile local 0) hay 20 % de probabilidad de encuentro salvaje, con nivel aleatorio en el rango.
+- [x] Captura (D-028): lanzamiento de esferas desde el panel de encuentro con probabilidad visible; éxito añade la criatura al equipo (o a la caja si hay 6), fallo consume la esfera y la criatura sigue; se puede huir.
+- [x] Inventario (D-028): mochila con dinero y objetos apilables (máx. 999), objetos de captura, curación y evolución usables sobre la criatura activa; guardado en v2.
+- [x] Diálogos y NPC (D-028/D-029): los diálogos de NPC registran misiones de «hablar»; un NPC con tienda asignada muestra su diálogo y abre la tienda; selector de tienda en el formulario de NPC.
+- [x] Misiones (D-028): objetivos de capturar, visitar mapa, hablar con NPC y conseguir objeto; progreso persistente, recompensas de dinero/objetos entregadas una sola vez y panel **Misiones**.
+- [x] Experiencia y evolución (D-028): experiencia por captura, subida de nivel con recálculo de estadísticas, aprendizaje de movimientos (máx. 4), evolución por nivel encadenada y objeto de evolución.
+- [x] Crianza (D-028): compatibilidad por grupo huevo desde el panel **Crianza**, huevo con especie base del primer progenitor y hasta 4 movimientos heredados; eclosión caminando (ciclos × 32 pasos) al equipo o a la caja; máximo 3 huevos.
+- [x] Economía y tiendas (D-028/D-029): dinero inicial y moneda editables; tienda del pueblo abierta por la tendera Marta; compra con validación de dinero/stock; objeto de captura y curación en la tienda de ejemplo.
 
-**Aceptación:** bucle RPG básico jugable con datos editables.
+**Aceptación:** bucle RPG básico jugable con datos editables.  
+**Estado:** IMPLEMENTADO, VERIFICACIÓN MANUAL PENDIENTE (2026-12-17). Completados el modelo y editor de criaturas (D-027), el bucle RPG jugable con encuentros, captura, inventario, misiones, experiencia/evolución, crianza, economía/tiendas, guardado v2 y NPC con tienda (D-028), y la pestaña **Datos RPG** para editar tipos, movimientos, objetos, tiendas, misiones, economía y encuentros (D-029); evidencia: `npm run typecheck` sin errores, `npm test` 21 archivos / 266 pruebas en verde, `npm run build` correcto y servidor Vite (200). **Verificación manual pendiente** en el navegador/móvil (lista consolidada en `docs/TESTING.md`). El combate completo con ataques y debilitamiento queda para la Fase 6.
 
 ## Fase 6 — Combate y eventos
 - [ ] Motor de combate desacoplado de la UI.
