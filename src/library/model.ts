@@ -7,7 +7,6 @@ import type {
   ResourceCategory,
   ResourceDimensions,
   ResourceFormat,
-  ResourceLicense,
 } from '../assets/library';
 
 export const IMPORTED_RESOURCE_VERSION = '1.0.0' as const;
@@ -21,8 +20,6 @@ export interface ImportedResourceRecord {
   readonly description: string;
   readonly tags: readonly string[];
   readonly format: ResourceFormat;
-  readonly license: ResourceLicense;
-  readonly attribution: string;
   readonly version: string;
   readonly dimensions?: ResourceDimensions;
   readonly durationSeconds?: number;
@@ -42,8 +39,6 @@ export interface LibraryItem {
   readonly description: string;
   readonly tags: readonly string[];
   readonly format: ResourceFormat;
-  readonly license: ResourceLicense;
-  readonly attribution: string;
   readonly version: string;
   readonly dimensions?: ResourceDimensions;
   readonly durationSeconds?: number;

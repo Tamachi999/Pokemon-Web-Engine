@@ -1,8 +1,8 @@
 // Inspeccion y validacion de archivos importados a la biblioteca (logica pura,
 // sin DOM): detecta formato por firma binaria, extrae dimensiones/duracion,
-// valida metadatos y licencias, y valida registros leidos de IndexedDB.
+// valida los metadatos y valida registros leidos de IndexedDB.
 
-import type { ResourceCategory, ResourceDimensions, ResourceFormat, ResourceLicense } from '../assets/library';
+import type { ResourceCategory, ResourceDimensions, ResourceFormat } from '../assets/library';
 import { IMPORTED_RESOURCE_VERSION, type ImportedResourceRecord } from './model';
 import { parseTagInput } from './query';
 
@@ -11,18 +11,8 @@ export const MAX_IMAGE_SIDE = 1024;
 export const MAX_WAV_SECONDS = 120;
 export const MAX_NAME_LENGTH = 60;
 export const MAX_DESCRIPTION_LENGTH = 240;
-export const MAX_ATTRIBUTION_LENGTH = 120;
 export const MAX_TAGS = 8;
 export const MAX_TAG_LENGTH = 24;
-
-export const RESOURCE_LICENSES: readonly ResourceLicense[] = ['MIT', 'CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0'];
-
-export const LICENSE_OPTIONS: readonly { readonly value: ResourceLicense; readonly label: string }[] = [
-  { value: 'MIT', label: 'MIT' },
-  { value: 'CC0-1.0', label: 'CC0 1.0 (dominio público)' },
-  { value: 'CC-BY-4.0', label: 'CC BY 4.0 (con atribución)' },
-  { value: 'CC-BY-SA-4.0', label: 'CC BY-SA 4.0 (atribución, compartir igual)' },
-];
 
 export const MAX_IMPORT_BYTES_LABEL = '2 MB';
 export const ACCEPTED_IMPORT_ACCEPT = '.png,.wav,image/png,audio/wav';
@@ -49,10 +39,6 @@ export function isResourceCategory(value: unknown): value is ResourceCategory {
 
 export function isResourceFormat(value: unknown): value is ResourceFormat {
   return value === 'png' || value === 'wav';
-}
-
-export function isResourceLicense(value: unknown): value is ResourceLicense {
-  return typeof value === 'string' && (RESOURCE_LICENSES as readonly string[]).includes(value);
 }
 
 export function formatBytes(bytes: number): string {
@@ -246,9 +232,6 @@ export interface ImportMetadataInput {
   readonly description: string;
   readonly category: ResourceCategory;
   readonly tagsInput: string;
-  readonly license: ResourceLicense | '';
-  readonly attribution: string;
-  readonly rightsConfirmed: boolean;
 }
 
 export interface ValidImportMetadata {
@@ -256,15 +239,13 @@ export interface ValidImportMetadata {
   readonly description: string;
   readonly category: ResourceCategory;
   readonly tags: readonly string[];
-  readonly license: ResourceLicense;
-  readonly attribution: string;
 }
 
 export type MetadataResult =
   | { readonly ok: true; readonly metadata: ValidImportMetadata }
   | { readonly ok: false; readonly errors: readonly string[] };
 
-/** Valida los metadatos del formulario de importacion (incluida la licencia). */
+/** Valida los metadatos del formulario de importacion. */
 export function validateImportMetadata(input: ImportMetadataInput, info: FileInspection): MetadataResult {
   const errors: string[] = [];
 
@@ -291,21 +272,7 @@ export function validateImportMetadata(input: ImportMetadataInput, info: FileIns
     errors.push(`Cada etiqueta puede tener como máximo ${MAX_TAG_LENGTH} caracteres.`);
   }
 
-  if (!isResourceLicense(input.license)) {
-    errors.push('Selecciona una licencia para el recurso.');
-  }
-
-  const attribution = input.attribution.trim();
-  if (attribution.length === 0) errors.push('Indica la autoría o procedencia del recurso.');
-  else if (attribution.length > MAX_ATTRIBUTION_LENGTH) {
-    errors.push(`La atribución no puede superar ${MAX_ATTRIBUTION_LENGTH} caracteres.`);
-  }
-
-  if (!input.rightsConfirmed) {
-    errors.push('Debes confirmar que tienes permiso para usar y redistribuir el archivo.');
-  }
-
-  if (errors.length > 0 || !isResourceLicense(input.license)) {
+  if (errors.length > 0) {
     return { ok: false, errors };
   }
   return {
@@ -315,8 +282,6 @@ export function validateImportMetadata(input: ImportMetadataInput, info: FileIns
       description,
       category: input.category,
       tags,
-      license: input.license,
-      attribution,
     },
   };
 }
@@ -376,8 +341,6 @@ export function parseImportedRecord(value: unknown): ImportedResourceRecord | nu
     description,
     tags,
     format,
-    license,
-    attribution,
     version,
     sizeBytes,
     sha256,
@@ -388,11 +351,11 @@ export function parseImportedRecord(value: unknown): ImportedResourceRecord | nu
     durationSeconds,
   } = value;
 
-  if (!isNonEmptyString(id) || !isNonEmptyString(name) || !isNonEmptyString(attribution) || !isNonEmptyString(version)) {
+  if (!isNonEmptyString(id) || !isNonEmptyString(name) || !isNonEmptyString(version)) {
     return null;
   }
   if (description !== undefined && typeof description !== 'string') return null;
-  if (!isResourceCategory(category) || !isResourceFormat(format) || !isResourceLicense(license)) return null;
+  if (!isResourceCategory(category) || !isResourceFormat(format)) return null;
   if (!Array.isArray(tags) || !tags.every((tag): tag is string => typeof tag === 'string')) return null;
   if (!isPositiveInt(sizeBytes)) return null;
   if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) return null;
@@ -421,8 +384,6 @@ export function parseImportedRecord(value: unknown): ImportedResourceRecord | nu
     description: typeof description === 'string' ? description : '',
     tags: [...tags],
     format,
-    license,
-    attribution,
     version,
     ...(parsedDimensions ? { dimensions: parsedDimensions } : {}),
     ...(durationSeconds !== undefined ? { durationSeconds } : {}),

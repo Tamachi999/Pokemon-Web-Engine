@@ -1096,27 +1096,6 @@ kbd {
   cursor: pointer;
 }
 
-.lib-check {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 0.8rem;
-  line-height: 1.4;
-  color: #c9d6e4;
-  background: #0b121b;
-  border: 1px solid #1d2a3b;
-  border-radius: 9px;
-  padding: 9px 10px;
-}
-
-.lib-check input {
-  width: 20px;
-  height: 20px;
-  margin: 1px 0 0;
-  flex: none;
-  accent-color: var(--accent);
-}
-
 .lib-form-actions {
   display: flex;
   gap: 8px;

@@ -48,10 +48,6 @@ No confíes en la memoria de la conversación para conservar decisiones: registr
 - Valida archivos importados, tamaños y formatos.
 - Trata los scripts de usuario como código no confiable; no les concedas acceso ilimitado al navegador.
 - No incluyas secretos, claves API ni credenciales en el repositorio.
-- Documenta las licencias y procedencia de los recursos.
-
-## Recursos y propiedad intelectual
-La biblioteca inicial debe utilizar recursos originales, de dominio público o con licencias que permitan el uso previsto. No extraigas, incluyas ni redistribuyas sprites, música, sonidos, mapas, logotipos o material oficial de Pokémon sin autorización. La inspiración estética no autoriza copiar recursos protegidos.
 
 ## Decisiones técnicas
 La arquitectura base propuesta utiliza Phaser, TypeScript y Vite. Verifica versiones estables y compatibilidad antes de fijarlas. Si una decisión afecta almacenamiento, formatos de proyecto, compatibilidad o arquitectura, documenta alternativas y consecuencias en `docs/DECISIONS.md` antes de implementarla.

@@ -29,8 +29,6 @@ function sampleRecord(id: string): ImportedResourceRecord {
     description: '',
     tags: ['prueba'],
     format: 'wav',
-    license: 'CC0-1.0',
-    attribution: 'Pruebas',
     version: '1.0.0',
     durationSeconds: 1,
     sizeBytes: 4,

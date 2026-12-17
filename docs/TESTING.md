@@ -27,7 +27,7 @@ Verificar que las funcionalidades son reales, persistentes y compatibles, no sol
 ## Verificación manual pendiente de la Fase 2 (navegador/móvil)
 1. Abrir `Biblioteca`: lista de 6 recursos incluidos con miniaturas, categorías y etiquetas; buscar ("heroe", "musica"), filtrar por categoría/etiqueta y marcar favoritos (persisten al recargar).
 2. Abrir el detalle: carga bajo demanda de imagen o audio; "Escuchar" reproduce y se detiene al salir.
-3. Importar un PNG propio (48×64 o 64×32) y un WAV PCM 16 bits: validaciones de error (archivo grande, formato raro, licencia sin elegir, derechos sin confirmar), duplicado por SHA-256, miniatura y persistencia tras recargar (IndexedDB).
+3. Importar un PNG propio (48×64 o 64×32) y un WAV PCM 16 bits: validaciones de error (archivo grande, formato raro, nombre vacío o demasiadas etiquetas), duplicado por SHA-256, miniatura y persistencia tras recargar (IndexedDB).
 4. Aplicar música, sprite del protagonista y tileset desde el detalle: el juego se reinicia conservando la posición, usa el recurso y los ajustes siguen aplicados al recargar; "Restaurar proyecto original" vuelve a los recursos incluidos.
 5. Intentar eliminar un recurso importado en uso (debe bloquearse) y eliminarlo tras restaurar (debe desaparecer y no reaparecer al recargar).
 6. Escribir en el buscador y en el formulario con teclado: el personaje no debe moverse ni la página debe capturar W/A/S/D/espacios.

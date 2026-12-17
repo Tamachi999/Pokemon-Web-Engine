@@ -119,9 +119,8 @@ Cambiar de herramienta sin perder el trabajo actual. Incorporar guardado automá
 
 # 6. Biblioteca integrada de recursos
 
-La primera versión incluirá una biblioteca inicial de recursos originales o debidamente licenciados, con estética pixel art inspirada en RPG clásicos de GBA.
+La primera versión incluirá una biblioteca inicial de recursos originales con estética pixel art inspirada en RPG clásicos de GBA.
 
-No incluir ni redistribuir sprites, música, sonidos, mapas, logotipos ni otros recursos oficiales de Pokémon sin autorización.
 
 Categorías:
 - Personajes: protagonistas, NPC, entrenadores, comerciantes, profesores y personajes secundarios.
@@ -139,7 +138,6 @@ Cada recurso tendrá:
 - metadatos;
 - miniatura;
 - referencia al archivo;
-- información de licencia y procedencia;
 - versión.
 
 Implementar búsqueda, filtros, favoritos y detección de duplicados. Usar carga bajo demanda y miniaturas para reducir consumo de memoria.

@@ -32,10 +32,8 @@ describe('manifiesto de la biblioteca', () => {
     expect(ids.every((id) => id.trim().length > 0)).toBe(true);
   });
 
-  it('todos los recursos declaran licencia MIT y atribucion', () => {
+  it('todos los recursos declaran version y etiquetas', () => {
     for (const resource of RESOURCE_LIBRARY) {
-      expect(resource.license).toBe('MIT');
-      expect(resource.attribution.length).toBeGreaterThan(0);
       expect(resource.version.length).toBeGreaterThan(0);
       expect(resource.tags.length).toBeGreaterThan(0);
     }

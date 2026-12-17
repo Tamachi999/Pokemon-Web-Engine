@@ -1,6 +1,5 @@
 // Genera los recursos originales de la biblioteca inicial (PNG y WAV propios).
 // Uso: npm run assets:generate
-// Licencia: MIT. No se usa ningun recurso externo ni oficial de Pokemon.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

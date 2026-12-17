@@ -19,7 +19,7 @@ Phaser ejecuta escenas y renderiza el juego. Adaptadores propios traducen los da
 Lógica independiente de presentación para criaturas, captura, combate, inventario, misiones y progresión.
 
 ### Biblioteca y recursos
-Manifiestos, metadatos, importadores, exportadores, miniaturas, licencias y carga bajo demanda.
+Manifiestos, metadatos, importadores, exportadores, miniaturas y carga bajo demanda.
 
 ### Persistencia
 Repositorios de proyectos y recursos sobre IndexedDB; evaluar OPFS para archivos grandes. Definir migraciones y versiones de esquema.
@@ -45,13 +45,13 @@ Cada proyecto debe tener:
 - datos RPG;
 - eventos;
 - configuración de audio;
-- dependencias y licencias.
+- dependencias.
 
 Definir esquemas versionados y validación de datos. No cambiar formatos persistidos sin migración.
 
 ## 5. Biblioteca
 
-La biblioteca integrada debe incluir un manifiesto con ID, categoría, etiquetas, formato, dimensiones, licencia y ruta del recurso. Los proyectos deben referenciar recursos por ID, no por rutas frágiles.
+La biblioteca integrada debe incluir un manifiesto con ID, categoría, etiquetas, formato, dimensiones y ruta del recurso. Los proyectos deben referenciar recursos por ID, no por rutas frágiles.
 
 Al editar un recurso compartido, ofrecer una copia dentro del proyecto o una modificación explícita de la biblioteca. Evitar que una edición rompa otros proyectos.
 
@@ -125,7 +125,7 @@ src/
 │   ├── sampleProject.ts    proyecto "starter-pradera" (mapa ASCII 20x15)
 │   ├── resources.ts        IDs de recursos necesarios para ejecutar un proyecto
 │   └── overrides.ts        ajustes de proyecto (música, sprite, tileset) y compatibilidad
-├── assets/library.ts       manifiesto de biblioteca (IDs, metadatos, miniaturas, licencia MIT)
+├── assets/library.ts       manifiesto de biblioteca (IDs, metadatos, miniaturas)
 ├── storage/
 │   ├── saveCodec.ts        serialización/validación/migración pura del guardado
 │   └── saveStore.ts        almacén sobre Storage inyectable (localStorage en navegador)
@@ -134,7 +134,7 @@ src/
     └── emitter.ts          emisor de eventos tipado
 tools/assets/generate-assets.mjs  generador determinista de PNG/WAV originales y miniaturas
 tests/unit/                       pruebas Vitest de dominio, guardado, recursos y biblioteca
-public/assets/                    recursos generados (MIT); public/assets/thumbs/ miniaturas 128×128
+public/assets/                    recursos generados; public/assets/thumbs/ miniaturas 128×128
 ```
 
 Reglas respetadas:

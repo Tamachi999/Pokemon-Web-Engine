@@ -1,13 +1,12 @@
 // Vista de la biblioteca de recursos (Fase 2). Solo DOM: no conoce Phaser.
 // Modos: lista (busqueda, filtros, favoritos, miniaturas), detalle (vista previa,
-// metadatos, licencia, uso en el proyecto) e importacion (PNG/WAV con metadatos).
+// metadatos, uso en el proyecto) e importacion (PNG/WAV con metadatos).
 
-import type { ResourceCategory, ResourceLicense } from '../assets/library';
+import type { ResourceCategory } from '../assets/library';
 import { categoryLabel } from '../library/catalog';
 import type { FavoritesStore } from '../library/favorites';
 import {
   ACCEPTED_IMPORT_ACCEPT,
-  LICENSE_OPTIONS,
   MAX_DESCRIPTION_LENGTH,
   MAX_IMPORT_BYTES,
   MAX_IMPORT_BYTES_LABEL,
@@ -425,7 +424,7 @@ export class LibraryView {
         el('span', { class: 'lib-card-name', text: item.name }),
         el('span', {
           class: 'lib-card-sub',
-          text: `${categoryLabel(item.category)} · ${formatSummary(item)} · ${item.license}${item.origin === 'imported' ? ' · Importado' : ''}`,
+          text: `${categoryLabel(item.category)} · ${formatSummary(item)}${item.origin === 'imported' ? ' · Importado' : ''}`,
         }),
         el(
           'span',
@@ -527,8 +526,6 @@ export class LibraryView {
     if (item.sizeBytes !== undefined) addMeta('Tamaño', formatBytes(item.sizeBytes));
     if (item.importedAt) addMeta('Importado', formatDate(item.importedAt));
     addMeta('Versión', item.version);
-    addMeta('Licencia', item.license);
-    addMeta('Atribución', item.attribution);
 
     const tagsRow = el('div', { class: 'lib-detail-tags' });
     if (item.tags.length > 0) {
@@ -553,7 +550,6 @@ export class LibraryView {
             class: `lib-badge ${item.origin === 'imported' ? 'lib-badge-imported' : 'lib-badge-builtin'}`,
             text: item.origin === 'imported' ? 'Importado' : 'Incluido',
           }),
-          el('span', { class: 'lib-badge', text: item.license }),
         ),
         el('p', { class: 'lib-detail-desc', text: item.description || 'Sin descripción.' }),
         tagsRow,
@@ -817,7 +813,7 @@ export class LibraryView {
       el('h2', { class: 'lib-detail-title', text: 'Importar recurso' }),
       el('p', {
         class: 'lib-detail-desc',
-        text: 'Añade un archivo propio a la biblioteca. Formatos admitidos: PNG (spritesheets de 48×64 o tilesets de 64×32 para usar en el juego, u otras imágenes de hasta 1024×1024 px) y WAV PCM de 16 bits (hasta 2 MB y 120 s).',
+        text: 'Añade un archivo a la biblioteca. Formatos admitidos: PNG (spritesheets de 48×64 o tilesets de 64×32 para usar en el juego, u otras imágenes de hasta 1024×1024 px) y WAV PCM de 16 bits (hasta 2 MB y 120 s).',
       }),
       field('Archivo', fileInput, 'Se comprobarán el formato, el tamaño y que no sea un duplicado.'),
       el('p', {
@@ -880,22 +876,10 @@ export class LibraryView {
     const nameInput = textInput({ maxlength: String(MAX_NAME_LENGTH), placeholder: 'Nombre del recurso' }, info.displayName);
     const categorySelect = selectInput(categoryOptionsForFormat(info.format), info.defaultCategory);
     const tagsInput = textInput({ placeholder: 'ej.: personaje, héroe, 16x16' });
-    const licenseSelect = selectInput(
-      [{ value: '', label: 'Selecciona una licencia…' }, ...LICENSE_OPTIONS],
-      '',
-    );
-    const attributionInput = textInput({ maxlength: '120', placeholder: 'Autoría o procedencia (ej.: creado por mí)' });
     const descriptionInput = el('textarea', {
       class: 'lib-input lib-textarea',
       attrs: { rows: '2', maxlength: String(MAX_DESCRIPTION_LENGTH), placeholder: 'Descripción breve (opcional)' },
     });
-    const rightsInput = el('input', { attrs: { type: 'checkbox' } });
-    const rightsLabel = el(
-      'label',
-      { class: 'lib-check' },
-      rightsInput,
-      el('span', { text: 'Confirmo que tengo permiso para usar y redistribuir este archivo con la licencia elegida.' }),
-    );
 
     const statusEl = el('p', {
       class: 'lib-status',
@@ -933,10 +917,7 @@ export class LibraryView {
       field('Nombre', nameInput),
       field('Categoría', categorySelect, 'Los spritesheets de 48×64 sirven como sprite del protagonista; los tilesets de 64×32, como tileset del mapa.'),
       field('Etiquetas', tagsInput, 'Separadas por comas (máximo 8).'),
-      field('Licencia', licenseSelect),
-      field('Atribución', attributionInput),
       field('Descripción', descriptionInput),
-      rightsLabel,
       statusEl,
       el('div', { class: 'lib-form-actions' }, submitButton, cancelButton),
     );
@@ -948,9 +929,6 @@ export class LibraryView {
         description: descriptionInput.value,
         category: categorySelect.value as ResourceCategory,
         tagsInput: tagsInput.value,
-        license: licenseSelect.value as ResourceLicense | '',
-        attribution: attributionInput.value,
-        rightsConfirmed: rightsInput.checked,
       };
       void this.submitImport(metadata);
     });

@@ -24,8 +24,6 @@ function customItem(overrides: Partial<LibraryItem> & { id: string }): LibraryIt
     description: '',
     tags: [],
     format: 'png',
-    license: 'MIT',
-    attribution: 'Prueba',
     version: '1.0.0',
     origin: 'imported',
     thumbnailUrl: null,

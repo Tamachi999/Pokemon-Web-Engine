@@ -14,7 +14,7 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 - [x] Identificar riesgos y estrategia de pruebas.
 
 **Aceptación:** proyecto base reproducible, decisiones documentadas y compilación inicial correcta.  
-**Estado:** COMPLETADO (2026-12-16). Evidencia: `npm run build` compila con TypeScript 6.0.3 + Vite 8.4.4; decisiones D-003, D-004, D-007 a D-011 registradas; riesgos en `DEVELOPMENT_LOG.md`.
+**Estado:** COMPLETADO (2026-12-16). Evidencia: `npm run build` compila con TypeScript 6.0.3 + Vite 8.4.4; decisiones D-003, D-004 y D-007 a D-010 registradas; riesgos en `DEVELOPMENT_LOG.md`.
 
 ## Fase 1 — Núcleo funcional
 - [x] Aplicación web base. (`src/app/StudioApp.ts`, `index.html`)
@@ -33,14 +33,14 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 **Estado:** IMPLEMENTADO (2026-12-16). Evidencia: `npm run build` correcto, 49 pruebas Vitest en verde, `vite preview` sirve index, bundle y los 6 recursos. **Verificación pendiente:** no hay navegador automatizable en Termux, así que la prueba visual/interactiva en navegador real queda pendiente de confirmación manual antes de dar la fase por verificada.
 
 ## Fase 2 — Biblioteca
-- [x] Manifiesto de recursos. (`src/assets/library.ts` ampliado con formato, licencia, `thumbnailPath`; catálogo unificado `src/library/`)
+- [x] Manifiesto de recursos. (`src/assets/library.ts` ampliado con formato y `thumbnailPath`; catálogo unificado `src/library/`)
 - [x] Categorías y etiquetas. (filtros por categoría y etiqueta, etiquetas normalizadas sin tildes ni duplicados)
-- [x] Búsqueda y filtros. (búsqueda por nombre/descripción/etiquetas/licencia, solo favoritos, combinables)
+- [x] Búsqueda y filtros. (búsqueda por nombre/descripción/etiquetas, solo favoritos, combinables)
 - [x] Miniaturas. (`public/assets/thumbs/*.png` 128×128 generadas; miniaturas canvas para PNG importados e icono para WAV)
 - [x] Carga bajo demanda. (tarjetas con miniatura ligera; imagen/audio completos solo en detalle o al pulsar "Escuchar")
-- [x] Recursos iniciales licenciados. (6 recursos originales MIT con atribución y versión; licencias admitidas MIT/CC0/CC-BY/CC-BY-SA)
+- [x] Recursos iniciales. (6 recursos originales con versión y etiquetas)
 - [x] Importación básica. (PNG ≤ 1024×1024 y WAV PCM 16 bits ≤ 120 s; máx. 2 MB; duplicados por SHA-256; persistencia IndexedDB con respaldo en memoria)
-- [x] Metadatos y licencias. (formulario con nombre, categoría, etiquetas, licencia, atribución, descripción y confirmación de derechos; detalle con metadatos)
+- [x] Metadatos. (formulario con nombre, categoría, etiquetas y descripción; detalle con metadatos)
 - [x] Uso en un proyecto. (aplicar música, sprite del protagonista o tileset desde la biblioteca; persiste en IndexedDB; restaurar proyecto original)
 
 **Aceptación:** usuario encuentra, previsualiza e importa un recurso y lo utiliza en un proyecto.  

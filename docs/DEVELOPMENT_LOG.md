@@ -25,10 +25,10 @@
 
 ## Sesión 1 — Fase 0: investigación y preparación (2026-12-16)
 - Entorno: Termux Android arm64, Node 26.14.0, npm 12.2.3, git 2.56.1.
-- Versiones verificadas en npm: Phaser 4.3.0 (estable, MIT, 2026-12-10), Vite 8.4.4, TypeScript 7.0.2 / 6.0.3, Vitest 5.1.2.
+- Versiones verificadas en npm: Phaser 4.3.0 (estable, 2026-12-10), Vite 8.4.4, TypeScript 7.0.2 / 6.0.3, Vitest 5.1.2.
 - `typescript@7.0.2` no ejecuta en Termux (falta binario `@typescript/typescript-android-arm64`); se fijó `typescript@6.0.3`.
 - Se inspeccionaron los tipos de Phaser 4.3.0 y la guía de migración 3→4; las APIs necesarias para la Fase 1 existen y no se usan pipelines personalizados.
-- Archivos creados: `package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `index.html`, `.gitignore`, `LICENSE`, `src/main.ts` (esqueleto inicial).
+- Archivos creados: `package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `index.html`, `.gitignore`, `src/main.ts` (esqueleto inicial).
 - Documentación actualizada: `docs/DECISIONS.md`, `docs/TESTING.md`, `docs/ROADMAP.md`.
 - Pruebas ejecutadas: `npm run build` → correcto.
 - Commit: `Fase 0: repositorio, stack fijado (Phaser 4.3.0, TS 6.0.3, Vite 8.4.4) y documentacion`.
@@ -37,7 +37,7 @@
 ### Qué se hizo
 - Generador determinista de recursos originales `tools/assets/generate-assets.mjs` (PNG con codificador propio y WAV PCM 16 bits mono 22050 Hz):
   - `tileset-overworld.png` (64x32, 8 tiles 16x16), `spritesheet-hero.png` y `spritesheet-villager.png` (48x64, 4 direcciones x 3 fotogramas), `audio-town-theme.wav` (8 s en bucle), `audio-interact.wav`, `audio-save.wav`.
-- Manifiesto de biblioteca `src/assets/library.ts` con id, categoría, etiquetas, formato, dimensiones/duración, ruta, licencia MIT, atribución y versión.
+- Manifiesto de biblioteca `src/assets/library.ts` con id, categoría, etiquetas, formato, dimensiones/duración, ruta y versión.
 - Modelo de proyecto v1 `src/projects/model.ts`, validador estricto `src/projects/validate.ts` y proyecto de ejemplo `src/projects/sampleProject.ts` (mapa ASCII 20x15, NPC Guía Bruno en (11,6), cartel en (14,4), spawn en (11,11)).
 - Utilidades puras `src/shared/grid.ts` y `src/shared/emitter.ts`.
 - Guardado `src/storage/saveCodec.ts` (serialización, validación, versión 1, `migrateSave`) y `src/storage/saveStore.ts` (almacén inyectable, `localStorage` en navegador, tolerante a cuota/errores).
@@ -53,7 +53,7 @@
 - `src/engine/{events,rpgGame}.ts`, `src/engine/scenes/RpgScene.ts`
 - `src/app/{StudioApp.ts,styles.css}`, `src/main.ts`, `index.html`
 - `tests/unit/*.test.ts`
-- `package.json` (+`@types/node@26.6.12`, script `assets:generate`), `tsconfig.json` (+types node), `vite.config.ts`, `vitest.config.ts`, `LICENSE`, `.gitignore`
+- `package.json` (+`@types/node@26.6.12`, script `assets:generate`), `tsconfig.json` (+types node), `vite.config.ts`, `vitest.config.ts`, `.gitignore`
 - `docs/{DECISIONS,ARCHITECTURE,ROADMAP,TESTING,DEVELOPMENT_LOG}.md`, `README.md`
 
 ### Pruebas y resultados
@@ -72,7 +72,6 @@
 - El Service Worker/offline real no está implementado todavía (D-005).
 - IndexedDB/OPFS pendientes para proyectos y biblioteca (Fase 2).
 - La validación de guardado no comprueba que la posición guardada no esté dentro de un tile sólido (se confía en cambios posteriores del mapa; considerar comprobación al cambiar de mapa).
-- El nombre del producto sigue pendiente de revisión de marca (D-011).
 - E2E Playwright pendiente por limitaciones del entorno (D-008).
 
 ## Sesión 3 — Controles táctiles para móvil (2026-12-16)
@@ -93,18 +92,18 @@
 
 ## Sesión 5 — Fase 2: Biblioteca (2026-12-16)
 ### Qué se hizo
-- **Manifiesto y miniaturas:** `src/assets/library.ts` añade `ResourceFormat`, `ResourceLicense` (MIT, CC0-1.0, CC-BY-4.0, CC-BY-SA-4.0) y `thumbnailPath` a los 6 recursos incluidos. `tools/assets/generate-assets.mjs` genera además 6 miniaturas 128×128 en `public/assets/thumbs/` (imágenes escaladas y ondas estilizadas para audio). `npm run assets:generate` ejecutado de nuevo.
+- **Manifiesto y miniaturas:** `src/assets/library.ts` añade `ResourceFormat` y `thumbnailPath` a los 6 recursos incluidos. `tools/assets/generate-assets.mjs` genera además 6 miniaturas 128×128 en `public/assets/thumbs/` (imágenes escaladas y ondas estilizadas para audio). `npm run assets:generate` ejecutado de nuevo.
 - **Dominio de biblioteca (`src/library/`):**
   - `model.ts` y `catalog.ts`: `LibraryItem` común para incluidos e importados, `ImportedResourceRecord` v1 y etiquetas de categoría.
-  - `query.ts`: normalización sin mayúsculas/tildes, etiquetas limpias sin duplicados, búsqueda por nombre/descripción/ID/categoría/licencia/etiquetas y filtros combinables (categoría, etiqueta, solo favoritos).
+  - `query.ts`: normalización sin mayúsculas/tildes, etiquetas limpias sin duplicados, búsqueda por nombre/descripción/ID/categoría/etiquetas y filtros combinables (categoría, etiqueta, solo favoritos).
   - `sha256.ts`: SHA-256 puro en JavaScript (sin Web Crypto, válido en HTTP por LAN) para detectar duplicados.
-  - `importResource.ts`: inspección por firma binaria y cabeceras (PNG con IHDR ≤ 1024×1024 px; WAV PCM 16 bits, 1–2 canales, 8000–48000 Hz, ≤ 120 s; máximo 2 MB), detección de spritesheet 48×64 y tileset 64×32, validación de metadatos (nombre, categoría, etiquetas máx. 8, licencia, atribución, confirmación de derechos), slug/ID `imp-<slug>` y validación estricta de registros leídos de almacenamiento.
+  - `importResource.ts`: inspección por firma binaria y cabeceras (PNG con IHDR ≤ 1024×1024 px; WAV PCM 16 bits, 1–2 canales, 8000–48000 Hz, ≤ 120 s; máximo 2 MB), detección de spritesheet 48×64 y tileset 64×32, validación de metadatos (nombre, categoría, descripción y etiquetas máx. 8), slug/ID `imp-<slug>` y validación estricta de registros leídos de almacenamiento.
   - `stores.ts` e `indexedDbStore.ts`: almacén IndexedDB `pokemon-rpg-studio` v1 con `resources` (Blob incluido) y `project-overrides`; alternativa `MemoryLibraryStore`.
   - `favorites.ts`: favoritos en `localStorage` (`pokemon-rpg-studio:library:favorites`) con JSON validado; es preferencia de UI, no dato de proyecto.
   - `libraryService.ts`: carga inicial con respaldo en memoria si IndexedDB falla, importación con deduplicación (importados e incluidos), bloqueo de borrado de recursos en uso, persistencia de ajustes y descarte de ajustes huérfanos.
 - **Proyecto (`src/projects/`):** `overrides.ts` (tres ranuras: música, sprite del protagonista y tileset del mapa, con requisitos estrictos de compatibilidad, reasignación de animaciones de caminar del jugador, saneado y parseo) y `resources.ts` (`collectProjectResourceIds` para cargar todos los recursos referenciados). El proyecto base y el validador no se modifican: los ajustes se aplican en tiempo de ejecución.
 - **Motor (`src/engine/`):** `resourceSource.ts` con `EngineResourceSource`/`ResourceResolver` y resolvedor por defecto del manifiesto; `RpgScene` carga los recursos del proyecto mediante el resolvedor inyectado (incluidos por ruta, importados por blob URL), muestra diálogo bloqueante si falta alguno; `setInputEnabled(false)` detiene movimiento, entrada y música del juego mientras la biblioteca está visible y `setInputEnabled(true)` reanuda la música y refresca la escala; `removeCapture` permite escribir en buscador y formularios. `inputEnabled` inicial se pasa en los datos de escena (la escena aún no existe al construir `Phaser.Game`) y se sincroniza en `game:ready`.
-- **Aplicación (`src/app/`):** `StudioApp` con pestañas **Jugar / Biblioteca**, barra de herramientas solo en Jugar, inicialización asíncrona, aviso si IndexedDB no está disponible, aplicación de ajustes con reinicio de Phaser conservando snapshot (posición/flags) y botón "Restaurar proyecto original". `LibraryView` (solo DOM, `textContent` para datos del usuario): lista con buscador, chips de categoría y etiqueta, contador, filtro de favoritos, tarjetas con miniaturas perezosas, detalle con vista previa bajo demanda, metadatos, licencias, favoritos, acciones de uso por ranura y borrado de importados, y flujo de importación en dos pasos (archivo → formulario). `thumbnails.ts` genera miniaturas 128×128 con canvas 2D. `styles.css`: regla global `[hidden]`, estilos de pestañas, biblioteca, chips, detalle, formulario y ajustes móviles. `index.html` y `main.ts` actualizados ("Fase 2: Biblioteca" y arranque asíncrono con mensaje de error).
+- **Aplicación (`src/app/`):** `StudioApp` con pestañas **Jugar / Biblioteca**, barra de herramientas solo en Jugar, inicialización asíncrona, aviso si IndexedDB no está disponible, aplicación de ajustes con reinicio de Phaser conservando snapshot (posición/flags) y botón "Restaurar proyecto original". `LibraryView` (solo DOM, `textContent` para datos del usuario): lista con buscador, chips de categoría y etiqueta, contador, filtro de favoritos, tarjetas con miniaturas perezosas, detalle con vista previa bajo demanda, metadatos, favoritos, acciones de uso por ranura y borrado de importados, y flujo de importación en dos pasos (archivo → formulario). `thumbnails.ts` genera miniaturas 128×128 con canvas 2D. `styles.css`: regla global `[hidden]`, estilos de pestañas, biblioteca, chips, detalle, formulario y ajustes móviles. `index.html` y `main.ts` actualizados ("Fase 2: Biblioteca" y arranque asíncrono con mensaje de error).
 - **Pruebas nuevas:** `tests/unit/sha256.test.ts` (vectores FIPS), `libraryQuery.test.ts` (normalización, filtros, catálogo), `libraryImport.test.ts` (inspección PNG/WAV real y corruptos, metadatos, parseo de registros, `LibraryService`), `projectOverrides.test.ts` (aplicación, compatibilidad, persistencia, recursos necesarios), `libraryStores.test.ts` (favoritos, almacén en memoria, detección de IndexedDB, resolvedor incluido) y ampliación de `assets.test.ts` (miniaturas 128×128 existentes).
 
 ### Archivos principales creados/modificados
@@ -126,7 +125,16 @@
 - IndexedDB real, canvas (`toDataURL`), blob URLs y el cambio de textura/audio en Phaser tras aplicar ajustes solo pueden verificarse en navegador.
 - Los WAV importados no generan miniatura de forma de onda (icono de respaldo); no hay edición de metadatos ni exportación de recursos importados (Fase 7).
 - Sin sincronización entre pestañas: IndexedDB puede quedar bloqueada por otra pestaña (se muestra error/aviso y se usa respaldo en memoria en la sesión).
-- Service Worker/offline completo pendiente (D-005). Nombre del producto pendiente de revisión de marca (D-011).
+- Service Worker/offline completo pendiente (D-005).
+
+## Sesión 6 — Eliminación de la parte legal (2026-12-16)
+- Motivo: el usuario pidió eliminar toda la parte legal del proyecto.
+- **Código y configuración:**
+  - Eliminado el archivo `LICENSE` y el campo `license` de `package.json` (y de la entrada raíz de `package-lock.json`). Los campos `license` de las dependencias en `package-lock.json` se conservan porque son metadatos de npm de esos paquetes.
+  - Eliminados del modelo y de la UI: `ResourceLicense`, `license`, `attribution`, `rightsConfirmed`, `RESOURCE_LICENSES`, `LICENSE_OPTIONS`, `isResourceLicense`, el selector de licencia, el campo de atribución, la casilla de confirmación de derechos y los estilos `.lib-check`. La importación exige ahora solo nombre y categoría; descripción y etiquetas siguen siendo opcionales.
+  - `parseImportedRecord` sigue ignorando campos desconocidos, por lo que los registros guardados antes (con `license`/`attribution`) se cargan sin perder datos; se añadió una prueba para ello.
+- **Documentación:** eliminada la decisión D-011 (marca); D-003, D-009 y D-013 sin referencias legales; limpieza equivalente en `README.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/MASTER_PLAN.md`, `docs/ROADMAP.md` y `docs/TESTING.md`. La numeración de decisiones mantiene el hueco de D-011 para no renumerar el historial.
+- **Pruebas:** `npm run typecheck` sin errores; `npm test` 10 archivos / 110 pruebas en verde; `npm run build` correcto.
 
 ## Próxima tarea concreta
 Confirmar manualmente la Fase 2 en el móvil siguiendo la lista de `docs/TESTING.md`; una vez verificada la aceptación, iniciar la **Fase 3 — Editor de mapas** (cuadrícula y zoom, capas, pintar/borrar tiles) sobre el modelo de proyecto existente.

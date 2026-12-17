@@ -137,8 +137,6 @@ export class LibraryService {
       description: metadata.description,
       tags: metadata.tags,
       format: inspection.info.format,
-      license: metadata.license,
-      attribution: metadata.attribution,
       version: IMPORTED_RESOURCE_VERSION,
       ...(inspection.info.dimensions ? { dimensions: inspection.info.dimensions } : {}),
       ...(inspection.info.durationSeconds !== undefined ? { durationSeconds: inspection.info.durationSeconds } : {}),

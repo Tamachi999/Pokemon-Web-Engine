@@ -33,9 +33,6 @@ function validMetadata(overrides: Partial<ImportMetadataInput> = {}): ImportMeta
     description: 'Sprite propio',
     category: 'spritesheet',
     tagsInput: 'propio, héroe',
-    license: 'CC-BY-4.0',
-    attribution: 'Creado por mí',
-    rightsConfirmed: true,
     ...overrides,
   };
 }
@@ -198,7 +195,7 @@ describe('validateImportMetadata', () => {
 
   it('acepta metadatos completos y normaliza espacios y etiquetas', () => {
     const result = validateImportMetadata(
-      validMetadata({ name: '  Mi héroe  ', description: '  propio ', attribution: '  Yo  ', tagsInput: 'a, A, b' }),
+      validMetadata({ name: '  Mi héroe  ', description: '  propio ', tagsInput: 'a, A, b' }),
       heroInfo,
     );
     expect(result).toEqual({
@@ -208,28 +205,13 @@ describe('validateImportMetadata', () => {
         description: 'propio',
         category: 'spritesheet',
         tags: ['a', 'b'],
-        license: 'CC-BY-4.0',
-        attribution: 'Yo',
       },
     });
   });
 
-  it('exige nombre, licencia, atribucion y confirmacion de derechos', () => {
-    const result = validateImportMetadata(
-      validMetadata({ name: '   ', license: '', attribution: '', rightsConfirmed: false }),
-      heroInfo,
-    );
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.errors).toEqual(
-      expect.arrayContaining([
-        'El nombre es obligatorio.',
-        'Selecciona una licencia para el recurso.',
-        'Indica la autoría o procedencia del recurso.',
-        'Debes confirmar que tienes permiso para usar y redistribuir el archivo.',
-      ]),
-    );
-    expect(result.errors).toHaveLength(4);
+  it('exige un nombre no vacio', () => {
+    const result = validateImportMetadata(validMetadata({ name: '   ' }), heroInfo);
+    expect(result).toEqual({ ok: false, errors: ['El nombre es obligatorio.'] });
   });
 
   it('rechaza combinaciones de formato y categoria incoherentes', () => {
@@ -248,7 +230,6 @@ describe('validateImportMetadata', () => {
         name: 'x'.repeat(61),
         description: 'y'.repeat(241),
         tagsInput: Array.from({ length: 9 }, (_, index) => `tag${index}`).join(','),
-        attribution: 'z'.repeat(121),
       }),
       heroInfo,
     );
@@ -258,7 +239,6 @@ describe('validateImportMetadata', () => {
       'El nombre no puede superar 60 caracteres.',
       'La descripción no puede superar 240 caracteres.',
       'Se admiten como máximo 8 etiquetas.',
-      'La atribución no puede superar 120 caracteres.',
     ]);
 
     const longTag = validateImportMetadata(validMetadata({ tagsInput: 'a'.repeat(25) }), heroInfo);
@@ -280,8 +260,6 @@ describe('parseImportedRecord', () => {
     description: 'Sprite',
     tags: ['propio'],
     format: 'png',
-    license: 'MIT',
-    attribution: 'Yo',
     version: '1.0.0',
     dimensions: { width: 48, height: 64, frameWidth: 16, frameHeight: 16, frameCount: 12 },
     sizeBytes: 3,
@@ -301,13 +279,21 @@ describe('parseImportedRecord', () => {
     expect(parsed?.blob.size).toBe(3);
   });
 
+  it('ignora campos extra de registros guardados por versiones anteriores', () => {
+    const legacy = { ...baseRecord(), license: 'MIT', attribution: 'Anterior' };
+    const parsed = parseImportedRecord(legacy);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.id).toBe('imp-heroe');
+    expect('license' in (parsed ?? {})).toBe(false);
+    expect('attribution' in (parsed ?? {})).toBe(false);
+  });
+
   it('rechaza registros manipulados o incompletos', () => {
     expect(parseImportedRecord(null)).toBeNull();
     expect(parseImportedRecord('texto')).toBeNull();
     expect(parseImportedRecord({ ...baseRecord(), origin: 'builtin' })).toBeNull();
     expect(parseImportedRecord({ ...baseRecord(), id: '' })).toBeNull();
     expect(parseImportedRecord({ ...baseRecord(), category: 'otra' })).toBeNull();
-    expect(parseImportedRecord({ ...baseRecord(), license: 'PIRATA' })).toBeNull();
     expect(parseImportedRecord({ ...baseRecord(), sha256: 'no-es-hash' })).toBeNull();
     expect(parseImportedRecord({ ...baseRecord(), importedAt: 'ayer' })).toBeNull();
     expect(parseImportedRecord({ ...baseRecord(), tags: ['ok', 3] })).toBeNull();
@@ -353,7 +339,6 @@ describe('LibraryService', () => {
     expect(outcome.item.origin).toBe('imported');
     expect(outcome.item.previewUrl).toBe(`blob:test-${HERO_BYTES.byteLength}`);
     expect(outcome.item.thumbnailUrl).toBe('data:image/png;base64,AAAA');
-    expect(outcome.item.license).toBe('CC-BY-4.0');
     expect(outcome.item.tags).toEqual(['propio', 'héroe']);
     expect(outcome.item.dimensions?.frameCount).toBe(12);
     expect(service.items).toHaveLength(before + 1);
@@ -399,7 +384,7 @@ describe('LibraryService', () => {
     expect((await service.importResource({
       bytes: TILESET_BYTES,
       fileName: 'x.txt',
-      metadata: validMetadata({ category: 'tileset', license: '' }),
+      metadata: validMetadata({ category: 'tileset', name: '' }),
       thumbnailDataUrl: null,
     })).ok).toBe(false);
   });
@@ -410,7 +395,7 @@ describe('LibraryService', () => {
     const outcome = await service.importResource({
       bytes: HERO_BYTES,
       fileName: 'heroe.png',
-      metadata: validMetadata({ license: '', rightsConfirmed: false }),
+      metadata: validMetadata({ name: '', tagsInput: Array.from({ length: 9 }, (_, index) => `tag${index}`).join(',') }),
       thumbnailDataUrl: null,
     });
     expect(outcome.ok).toBe(false);

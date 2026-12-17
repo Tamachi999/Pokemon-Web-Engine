@@ -12,7 +12,7 @@ El producto incluirá una biblioteca inicial de recursos. La importación de paq
 **Estado:** CONFIRMADA (2026-12-16)  
 **Contexto:** la última versión estable en npm era Phaser 4.3.0 (publicada 2026-12-10; rama 4.x estable desde 4.0.0 en abril de 2026). Phaser 3.90.0 (mayo 2025) es la última 3.x.  
 **Alternativas:** Phaser 3.90.0 (más documentación histórica, sin soporte activo de la rama), construir render propio (descartado).  
-**Decisión:** fijar `phaser` en `4.3.0` exacto (licencia MIT).  
+**Decisión:** fijar `phaser` en `4.3.0` exacto.  
 **Comprobaciones realizadas:**
 - Tipos TypeScript incluidos en el paquete (`types/phaser.d.ts`).
 - Se verificó en los tipos la presencia de: `Tilemaps.Tilemap`, `addTilesetImage`, `createLayer`, `ArcadePhysics`, `addCollider`, `Camera.startFollow`, `Sound.BaseSoundManager.play`, `Input.Keyboard.addKeys`, `Animations`, `Loader`.
@@ -48,17 +48,12 @@ El multijugador se implementará después de estabilizar el motor local y los si
 
 ## D-009 — Recursos de la biblioteca inicial generados por script
 **Estado:** CONFIRMADA (2026-12-16)  
-**Contexto:** la política de propiedad intelectual exige recursos originales o licenciados.  
-**Decisión:** los recursos iniciales (tileset, sprites de personaje/NPC, música y efectos) se generan de forma determinista con `tools/assets/generate-assets.mjs` (PNG y WAV propios), se guardan en `public/assets/` y se describen en el manifiesto tipado `src/assets/library.ts` con licencia MIT y procedencia.  
-**Consecuencias:** cada recurso tiene ID, categoría, etiquetas, formato, dimensiones, ruta, licencia y versión. Regenerar con `npm run assets:generate`. No se incluye material de Pokémon.
+**Decisión:** los recursos iniciales (tileset, sprites de personaje/NPC, música y efectos) se generan de forma determinista con `tools/assets/generate-assets.mjs` (PNG y WAV), se guardan en `public/assets/` y se describen en el manifiesto tipado `src/assets/library.ts`.  
+**Consecuencias:** cada recurso tiene ID, categoría, etiquetas, formato, dimensiones, ruta y versión. Regenerar con `npm run assets:generate`.
 
 ## D-010 — Estructura de módulos inicial
 **Estado:** CONFIRMADA (2026-12-16)  
 Se crean solo los módulos con contenido real: `src/app/` (UI), `src/engine/` (adaptador Phaser y escenas), `src/projects/` (modelo y proyecto de ejemplo), `src/assets/` (manifiesto de biblioteca), `src/storage/` (persistencia), `src/shared/` (utilidades puras), `tools/assets/` (generación de recursos) y `tests/unit/`. `src/editors/`, `src/rpg/` y `src/multiplayer/` se crearán cuando tengan funcionalidad que implementar.
-
-## D-011 — Nombre del producto y marca
-**Estado:** ANOTADA (2026-12-16)  
-Se mantiene el nombre "Pokémon RPG Studio" indicado en la especificación. El registro del nombre comercial puede suponer un riesgo de marca registrada de Nintendo/The Pokémon Company. Antes de cualquier distribución pública, revisar el nombre del producto. El contenido del repositorio y de la biblioteca es original y no usa recursos oficiales.
 
 ## D-012 — Controles, interacción y límites del prototipo de Fase 1
 **Estado:** CONFIRMADA (2026-12-16)  
@@ -73,17 +68,17 @@ Se mantiene el nombre "Pokémon RPG Studio" indicado en la especificación. El r
 
 ## D-013 — Biblioteca de la Fase 2: catálogo unificado, IndexedDB e importación validada
 **Estado:** CONFIRMADA (2026-12-16)  
-**Contexto:** la Fase 2 exige encontrar, previsualizar, importar y usar recursos en el proyecto sin añadir dependencias ni incluir material oficial. El servidor de desarrollo se usa desde el móvil por HTTP en la red local, donde `crypto.subtle` no está disponible (contexto no seguro).  
+**Contexto:** la Fase 2 exige encontrar, previsualizar, importar y usar recursos en el proyecto sin añadir dependencias. El servidor de desarrollo se usa desde el móvil por HTTP en la red local, donde `crypto.subtle` no está disponible (contexto no seguro).  
 **Alternativas:** guardar recursos importados en `localStorage` como base64 (descartado: cuota ~5 MB y coste de memoria); usar OPFS (descartado por ahora: más complejo y sin necesidad para archivos ≤ 2 MB); confiar en `crypto.subtle`/`crypto.randomUUID` (descartado: no disponibles en HTTP por LAN); usar librerías externas de hash/IDB (descartado: no aportan ventaja).  
 **Decisión:**
-- **Catálogo unificado:** `LibraryItem` (`src/library/model.ts`) representa tanto recursos incluidos (manifiesto `src/assets/library.ts`) como importados. El manifiesto añade `thumbnailPath` (`public/assets/thumbs/*.png`, 128×128 generadas por `tools/assets/generate-assets.mjs`), `ResourceFormat` (`png`/`wav`) y `ResourceLicense` (`MIT`, `CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`).
+- **Catálogo unificado:** `LibraryItem` (`src/library/model.ts`) representa tanto recursos incluidos (manifiesto `src/assets/library.ts`) como importados. El manifiesto añade `thumbnailPath` (`public/assets/thumbs/*.png`, 128×128 generadas por `tools/assets/generate-assets.mjs`), y `ResourceFormat` (`png`/`wav`).
 - **Persistencia:** IndexedDB `pokemon-rpg-studio` v1 con almacenes `resources` (registros con Blob, clave `id`) y `project-overrides` (clave `projectId`). Todo registro leído se valida (`parseImportedRecord`, `parseProjectOverrides`) antes de usarse. Si IndexedDB no abre, la sesión continúa con `MemoryLibraryStore` y se avisa en la UI; nunca se escriben datos de proyecto en `localStorage`.
 - **Favoritos:** preferencia de UI en `localStorage` (`pokemon-rpg-studio:library:favorites`), JSON validado; no es dato del proyecto.
-- **Importación:** solo PNG (firma e IHDR, ≤ 1024×1024 px) y WAV PCM sin comprimir de 16 bits (1–2 canales, 8000–48000 Hz, ≤ 120 s); tamaño máximo 2 MB. Metadatos obligatorios: nombre, categoría, licencia, atribución, confirmación de derechos; etiquetas opcionales (máx. 8). Duplicados detectados por SHA-256 (implementación propia pura en JS, `src/library/sha256.ts`) frente a importados e incluidos. ID `imp-<slug>` con sufijo numérico. Miniaturas de PNG importado generadas con canvas 2D del navegador (data URL); los WAV importados usan un icono de respaldo (sin forma de onda generada).
+- **Importación:** solo PNG (firma e IHDR, ≤ 1024×1024 px) y WAV PCM sin comprimir de 16 bits (1–2 canales, 8000–48000 Hz, ≤ 120 s); tamaño máximo 2 MB. Metadatos: nombre y categoría obligatorios; descripción y etiquetas opcionales (máx. 8). Duplicados detectados por SHA-256 (implementación propia pura en JS, `src/library/sha256.ts`) frente a importados e incluidos. ID `imp-<slug>` con sufijo numérico. Miniaturas de PNG importado generadas con canvas 2D del navegador (data URL); los WAV importados usan un icono de respaldo (sin forma de onda generada).
 - **Uso en el proyecto:** los cambios desde la biblioteca se modelan como `ProjectOverrides` (`musicResourceId`, `playerSpriteResourceId`, `tilesetResourceId`) que se aplican en tiempo de ejecución sobre el proyecto base con `applyProjectOverrides` (sin modificar el modelo del proyecto ni el validador). Compatibilidad estricta: audio para música; PNG 48×64 (4×3 fotogramas de 16×16) para el protagonista (reasigna sus animaciones de caminar); PNG 64×32 (8 tiles de 16×16) para el tileset. Los ajustes se persisten en IndexedDB y se descartan al cargar si apuntan a recursos inexistentes. Aplicar un ajuste reinicia Phaser conservando la posición y flags actuales (snapshot). "Restaurar proyecto original" borra los ajustes. No se puede eliminar un recurso importado en uso.
 - **Motor:** `RpgScene` carga la unión de recursos del proyecto (`collectProjectResourceIds`) resolviéndolos con un `ResourceResolver` inyectado (incluidos por ruta estática, importados por blob URL); si falta un recurso muestra un diálogo bloqueante. `setInputEnabled(false)` detiene entrada y música del juego mientras la biblioteca está visible (y `scale.refresh()` al volver). Se retiran las capturas de teclado (`removeCapture`) para escribir en buscadores y formularios.
 - **Carga bajo demanda:** las tarjetas usan miniaturas ligeras; la imagen completa o el audio solo se solicitan al abrir el detalle o pulsar "Escuchar". La UI usa `textContent` para datos del usuario, nunca `innerHTML`.  
-**Consecuencias:** los recursos importados y los ajustes viven solo en el navegador actual (sin exportación todavía, Fase 7); la edición de metadatos y la eliminación de recursos en uso requerirán flujos específicos. IndexedDB no se prueba en Node: la lógica se prueba con `MemoryLibraryStore` inyectado y la capa IDB queda pendiente de verificación manual en navegador. El límite de 2 MB por archivo mantiene la biblioteca ligera. El nombre del producto sigue pendiente de revisión de marca (D-011).
+**Consecuencias:** los recursos importados y los ajustes viven solo en el navegador actual (sin exportación todavía, Fase 7); la edición de metadatos y la eliminación de recursos en uso requerirán flujos específicos. IndexedDB no se prueba en Node: la lógica se prueba con `MemoryLibraryStore` inyectado y la capa IDB queda pendiente de verificación manual en navegador. El límite de 2 MB por archivo mantiene la biblioteca ligera.
 
 ## Plantilla para nuevas decisiones
 ### D-XXX — Título

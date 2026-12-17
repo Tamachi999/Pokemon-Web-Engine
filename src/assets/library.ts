@@ -1,12 +1,10 @@
 // Manifiesto de la biblioteca inicial de recursos.
-// Los archivos son originales, generados por tools/assets/generate-assets.mjs (licencia MIT).
+// Los archivos se generan con tools/assets/generate-assets.mjs.
 
 export type ResourceCategory = 'tileset' | 'spritesheet' | 'audio';
 
 export type ResourceFormat = 'png' | 'wav';
 
-/** Licencias admitidas en la biblioteca (incluidos los recursos importados). */
-export type ResourceLicense = 'MIT' | 'CC0-1.0' | 'CC-BY-4.0' | 'CC-BY-SA-4.0';
 
 export interface ResourceDimensions {
   readonly width: number;
@@ -32,12 +30,9 @@ export interface LibraryResource {
   readonly dimensions?: ResourceDimensions;
   /** Duracion en segundos (solo audio). */
   readonly durationSeconds?: number;
-  readonly license: ResourceLicense;
-  readonly attribution: string;
   readonly version: string;
 }
 
-const ORIGIN = 'Generado por tools/assets/generate-assets.mjs (obra original, licencia MIT)';
 
 export const RESOURCE_LIBRARY: readonly LibraryResource[] = [
   {
@@ -50,8 +45,6 @@ export const RESOURCE_LIBRARY: readonly LibraryResource[] = [
     path: 'assets/tileset-overworld.png',
     thumbnailPath: 'assets/thumbs/tileset-overworld.png',
     dimensions: { width: 64, height: 32, tileWidth: 16, tileHeight: 16 },
-    license: 'MIT',
-    attribution: ORIGIN,
     version: '1.0.0',
   },
   {
@@ -64,8 +57,6 @@ export const RESOURCE_LIBRARY: readonly LibraryResource[] = [
     path: 'assets/spritesheet-hero.png',
     thumbnailPath: 'assets/thumbs/spritesheet-hero.png',
     dimensions: { width: 48, height: 64, frameWidth: 16, frameHeight: 16, frameCount: 12 },
-    license: 'MIT',
-    attribution: ORIGIN,
     version: '1.0.0',
   },
   {
@@ -78,8 +69,6 @@ export const RESOURCE_LIBRARY: readonly LibraryResource[] = [
     path: 'assets/spritesheet-villager.png',
     thumbnailPath: 'assets/thumbs/spritesheet-villager.png',
     dimensions: { width: 48, height: 64, frameWidth: 16, frameHeight: 16, frameCount: 12 },
-    license: 'MIT',
-    attribution: ORIGIN,
     version: '1.0.0',
   },
   {
@@ -92,8 +81,6 @@ export const RESOURCE_LIBRARY: readonly LibraryResource[] = [
     path: 'assets/audio-town-theme.wav',
     thumbnailPath: 'assets/thumbs/audio-town-theme.png',
     durationSeconds: 8,
-    license: 'MIT',
-    attribution: ORIGIN,
     version: '1.0.0',
   },
   {
@@ -106,8 +93,6 @@ export const RESOURCE_LIBRARY: readonly LibraryResource[] = [
     path: 'assets/audio-interact.wav',
     thumbnailPath: 'assets/thumbs/audio-interact.png',
     durationSeconds: 0.2,
-    license: 'MIT',
-    attribution: ORIGIN,
     version: '1.0.0',
   },
   {
@@ -120,8 +105,6 @@ export const RESOURCE_LIBRARY: readonly LibraryResource[] = [
     path: 'assets/audio-save.wav',
     thumbnailPath: 'assets/thumbs/audio-save.png',
     durationSeconds: 0.34,
-    license: 'MIT',
-    attribution: ORIGIN,
     version: '1.0.0',
   },
 ];

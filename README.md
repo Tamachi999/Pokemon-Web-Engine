@@ -6,11 +6,11 @@ Entorno web de desarrollo de videojuegos RPG 2D, basado en Phaser 4 y orientado 
 
 - **Fase 0 — Investigación y preparación:** completada.
 - **Fase 1 — Núcleo funcional:** implementada (prototipo jugable). Pendiente de confirmación visual en navegador real; ver `docs/DEVELOPMENT_LOG.md`.
-- **Fase 2 — Biblioteca:** implementada (búsqueda, filtros, miniaturas, carga bajo demanda, importación PNG/WAV con metadatos y licencias, uso de recursos en el proyecto). Pendiente de comprobación manual en el móvil; ver `docs/TESTING.md`.
+- **Fase 2 — Biblioteca:** implementada (búsqueda, filtros, miniaturas, carga bajo demanda, importación PNG/WAV con metadatos, uso de recursos en el proyecto). Pendiente de comprobación manual en el móvil; ver `docs/TESTING.md`.
 
 Incluye: aplicación web oscura, Phaser 4.3.0 integrado, mapa de tiles 20x15, personaje animado en cuatro direcciones, movimiento con WASD/flechas, colisiones, cámara con seguimiento, NPC interactivo (Guía Bruno), cartel, música en bucle, efectos de sonido y guardado local versionado.
 
-La **Biblioteca** (pestaña superior) permite explorar los recursos incluidos con miniaturas, buscar y filtrar por categoría, etiqueta o favoritos, previsualizar imágenes/audio bajo demanda e importar archivos propios PNG (≤ 1024×1024 px; spritesheets 48×64 y tilesets 64×32 son usables en el juego) o WAV PCM 16 bits (≤ 120 s), con un máximo de 2 MB, licencia y atribución obligatorias y detección de duplicados por SHA-256. Los recursos importados se guardan en IndexedDB en el propio navegador (con respaldo en memoria si no está disponible) y pueden aplicarse al proyecto como música, sprite del protagonista o tileset del mapa; "Restaurar proyecto original" elimina esos ajustes.
+La **Biblioteca** (pestaña superior) permite explorar los recursos incluidos con miniaturas, buscar y filtrar por categoría, etiqueta o favoritos, previsualizar imágenes/audio bajo demanda e importar archivos propios PNG (≤ 1024×1024 px; spritesheets 48×64 y tilesets 64×32 son usables en el juego) o WAV PCM 16 bits (≤ 120 s), con un máximo de 2 MB y detección de duplicados por SHA-256. Los recursos importados se guardan en IndexedDB en el propio navegador (con respaldo en memoria si no está disponible) y pueden aplicarse al proyecto como música, sprite del protagonista o tileset del mapa; "Restaurar proyecto original" elimina esos ajustes.
 
 ## Requisitos
 
@@ -72,7 +72,7 @@ src/shared/     utilidades puras (cuadrícula, emisor tipado)
 tools/assets/   generador de recursos originales y miniaturas
 tests/unit/     pruebas Vitest
 docs/           especificación y seguimiento
-public/assets/  recursos generados (MIT) y public/assets/thumbs/ miniaturas 128×128
+public/assets/  recursos generados y public/assets/thumbs/ miniaturas 128×128
 ```
 
 ## Documentación
@@ -86,6 +86,6 @@ public/assets/  recursos generados (MIT) y public/assets/thumbs/ miniaturas 128�
 - `docs/DECISIONS.md`: decisiones técnicas registradas.
 - `docs/TESTING.md`: estrategia y herramientas de prueba.
 
-## Recursos y licencia
+## Recursos
 
-Código y recursos gráficos/sonoros originales bajo licencia MIT (`LICENSE`). Los recursos de `public/assets/` se generan con `tools/assets/generate-assets.mjs`; no se incluye material oficial de Pokémon. Los recursos que importe el usuario se guardan solo en su navegador (IndexedDB) y deben tener licencia y atribución declaradas (MIT, CC0, CC BY o CC BY-SA). El nombre del producto queda pendiente de revisión de marca antes de su distribución pública (D-011).
+Los recursos de `public/assets/` se generan con `tools/assets/generate-assets.mjs`; las miniaturas 128×128 están en `public/assets/thumbs/`. Los recursos importados se guardan solo en el navegador (IndexedDB).

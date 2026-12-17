@@ -57,7 +57,7 @@ export function filterLibraryItems(
     if (tagKey && !item.tags.some((tag) => normalizeSearchText(tag) === tagKey)) return false;
     if (tokens.length === 0) return true;
     const haystack = normalizeSearchText(
-      [item.name, item.description, item.id, item.category, categoryLabel(item.category), item.license, ...item.tags].join(
+      [item.name, item.description, item.id, item.category, categoryLabel(item.category), ...item.tags].join(
         ' ',
       ),
     );

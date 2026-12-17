@@ -4,7 +4,6 @@
   "description": "Estudio web para crear RPG 2D de captura, exploracion y combate de criaturas. Motor Phaser, TypeScript y Vite.",
   "private": true,
   "type": "module",
-  "license": "MIT",
   "engines": {
     "node": ">=22.12.0"
   },
