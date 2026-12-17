@@ -8,7 +8,7 @@ Entorno web de desarrollo de videojuegos RPG 2D, basado en Phaser 4 y orientado 
 - **Fase 1 — Núcleo funcional:** implementada (prototipo jugable). Pendiente de confirmación visual en navegador real; ver `docs/DEVELOPMENT_LOG.md`.
 - **Fase 2 — Biblioteca:** implementada (búsqueda, filtros, miniaturas, carga bajo demanda, importación de PNG y audio con metadatos, uso de recursos en el proyecto). Pendiente de comprobación manual en el móvil; ver `docs/TESTING.md`.
 - **Fase 3 — Editor de mapas:** implementada (cuadrícula y zoom, capas, pintar/borrar, selección y copiar/pegar, colisiones, NPC/carteles/inicio, conexiones entre mapas, guardado en IndexedDB y vista previa con Phaser). Pendiente de comprobación manual en el móvil; ver `docs/TESTING.md`.
-- **Fase 4 — Editores gráficos y audio:** en progreso. Espacio de trabajo tipo Unity base y editor de pixel art base implementados (pincel, borrador, relleno, línea, rectángulo, cuentagotas, paleta, simetría, zoom, cuadrícula, deshacer/rehacer, lienzos 64×32/48×64, apertura de PNG de la biblioteca y guardado como recurso nuevo o actualización de importados); faltan selección, capas, exportación a archivo y los editores de sprites, animaciones, tilesets y audio. Pendiente de verificación manual en móvil; ver `docs/TESTING.md`.
+- **Fase 4 — Editores gráficos y audio:** en progreso. Implementados el espacio de trabajo tipo Unity base, el editor de pixel art (herramientas, selección, capas, importación/exportación PNG, guardado sobre el mismo recurso) y el editor de sprites 48×64 base (rejilla 3×4 de fotogramas de 16×16, edición confinada al fotograma activo, voltear/copiar/pegar/vaciar, vista previa de la animación de caminar por dirección y guardado en el mismo recurso); faltan los editores de animaciones, tilesets y audio, el corte de hojas de otros tamaños y el cambio de dimensiones/número de fotogramas. Pendiente de verificación manual en móvil; ver `docs/TESTING.md`.
 
 Incluye: aplicación web oscura, Phaser 4.3.0 integrado, mapa de tiles 20x15, personaje animado en cuatro direcciones, movimiento con WASD/flechas, colisiones, cámara con seguimiento, NPC interactivo (Guía Bruno), cartel, música en bucle, efectos de sonido y guardado local versionado.
 
@@ -17,6 +17,8 @@ El **Editor de mapas** (pestaña **Mapa**) permite crear y editar mapas visualme
 La **Biblioteca** (pestaña superior) permite explorar los recursos incluidos con miniaturas, buscar y filtrar por categoría, etiqueta o favoritos, previsualizar imágenes/audio bajo demanda e importar archivos propios PNG (≤ 1024×1024 px y 2 MB; spritesheets 48×64 y tilesets 64×32 son usables en el juego) o audio WAV, MP3, OGG/Opus, M4A o FLAC (≤ 120 s y 24 MB), con detección de duplicados por SHA-256. Los recursos importados se guardan en IndexedDB en el propio navegador (con respaldo en memoria si no está disponible) y pueden aplicarse al proyecto como música, sprite del protagonista o tileset del mapa; "Restaurar proyecto original" elimina esos ajustes.
 
 El **editor de pixel art** (pestaña **Pixel**) permite crear un tileset 64×32 o un spritesheet 48×64, o abrir cualquier PNG de la biblioteca de hasta 512 px por lado y editarlo en su mismo recurso. Incluye lápiz, pincel de 1–4 px, borrador, relleno, cuentagotas, línea, rectángulo, paleta y selector de color, cuadrícula, zoom con herramienta Mover, simetría horizontal/vertical, deshacer/rehacer, **selección rectangular** con copiar/cortar/pegar/mover/borrar y **capas** (hasta 8: añadir, duplicar, reordenar, ocultar y eliminar; se aplanan al guardar). También permite **importar un PNG** local como lienzo nuevo y **exportar el lienzo a PNG**. Al guardar, un lienzo nuevo se añade a la biblioteca y un recurso existente (importado o incluido) se actualiza conservando su ID: los incluidos se guardan como versión modificada en el navegador y pueden restaurarse desde su detalle con «Restaurar versión original». Después el recurso se aplica al juego desde el detalle de la biblioteca. El detalle de cualquier PNG de la biblioteca tiene el botón «Abrir en editor de pixel art».
+
+El **editor de sprites** (pestaña **Sprite**) trabaja con spritesheets de personaje de 48×64 (3×4 fotogramas de 16×16 para las direcciones abajo, izquierda, derecha y arriba). Muestra la rejilla de fotogramas, permite elegir el fotograma activo tocándolo en la lista o en el lienzo y editar solo ese fotograma con las mismas herramientas (los trazos, figuras y el relleno quedan confinados a sus 16×16 px; la selección y las capas siguen actuando sobre la hoja completa). Incluye voltear ↔/↕, copiar, pegar y vaciar el fotograma, una **vista previa** en bucle de la animación de caminar de cada dirección, importación/exportación PNG 48×64 y guardado en el mismo recurso. El detalle de la biblioteca ofrece «Abrir en editor de sprites» para los PNG de 48×64.
 
 ## Requisitos
 
@@ -54,6 +56,7 @@ En ambos casos:
 - Pestaña **Mapa**: editor visual de mapas (herramientas Pincel, Borrar, Seleccionar, Pegar, NPC, Cartel, Inicio, Colisiones y Mover vista). Mientras está abierta, el personaje no responde al teclado ni al táctil.
 - Pestaña **Biblioteca**: busca, filtra, marca favoritos, previsualiza, importa recursos, abre PNG en el editor de pixel art y aplica música/sprite/tileset al proyecto. Mientras está abierta, el personaje no responde al teclado.
 - Pestaña **Pixel**: editor de pixel art táctil con selección, portapapeles, capas e importación/exportación PNG; el Inspector muestra herramienta, capa activa, selección, color, zoom y estado del lienzo. Al guardar se actualiza el mismo recurso en la biblioteca (o se crea uno nuevo) y, si el recurso está en uso, el juego se reinicia conservando la posición.
+- Pestaña **Sprite**: editor de spritesheets 48×64 con rejilla de 12 fotogramas, fotograma activo, acciones de fotograma y vista previa de la animación de caminar; el Inspector muestra el fotograma activo y la dirección previsualizada.
 
 La música se activa tras la primera pulsación de tecla o toque, por la política de autoplay de los navegadores.
 
@@ -71,8 +74,8 @@ La música se activa tras la primera pulsación de tecla o toque, por la políti
 ## Estructura
 
 ```text
-src/app/        interfaz (shell, pestañas, diálogos, editores de mapas y pixel art, biblioteca); no importa Phaser
-src/editor/     operaciones puras del editor de mapas, editor de pixel art y codificador PNG
+src/app/        interfaz (shell, pestañas, diálogos, editores de mapas, pixel art y sprites, biblioteca); no importa Phaser
+src/editor/     operaciones puras del editor de mapas, editor de pixel art y sprites, y codificador PNG
 src/engine/     adaptador Phaser 4, resolución de recursos y escena RPG (multicapa y conexiones)
 src/library/    catálogo, búsqueda/filtros, SHA-256, importación, almacenes y servicio de biblioteca
 src/projects/   modelo de proyecto v2, validador/migración, almacén en memoria, conexiones, ejemplo y ajustes (overrides)

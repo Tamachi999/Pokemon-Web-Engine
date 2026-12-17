@@ -8,6 +8,7 @@ import {
   type ResourceCategory,
   type ResourceFormat,
 } from '../assets/library';
+import { isCharacterSheetSize } from '../editor/spriteOps';
 import { categoryLabel } from '../library/catalog';
 import type { FavoritesStore } from '../library/favorites';
 import {
@@ -74,6 +75,8 @@ export interface LibraryViewOptions {
   readonly onLibraryChange?: (message: string) => void;
   /** Abre un recurso PNG en el editor de pixel art (pestana Pixel). */
   readonly onEditInEditor?: (itemId: string) => void;
+  /** Abre un spritesheet de personaje 48×64 en el editor de sprites (pestana Sprite). */
+  readonly onEditSprite?: (itemId: string) => void;
   /** Un recurso incluido restaurado a su version original (p. ej. para reiniciar el juego). */
   readonly onResourceReverted?: (item: LibraryItem) => void;
 }
@@ -618,7 +621,7 @@ export class LibraryView {
         tagsRow,
         meta,
         favButton,
-        this.createEditButton(item),
+        this.createEditButtons(item),
         this.createRestoreBuiltinButton(item),
         this.createUseSection(item),
         this.createDeleteButton(item),
@@ -669,17 +672,38 @@ export class LibraryView {
     );
   }
 
-  private createEditButton(item: LibraryItem): HTMLElement | null {
-    if (item.format !== 'png' || !this.options.onEditInEditor) return null;
-    const button = el('button', {
-      class: 'btn btn-small lib-edit-pixel',
-      text: 'Abrir en editor de pixel art',
-      attrs: { type: 'button' },
-    });
-    button.addEventListener('click', () => {
-      this.options.onEditInEditor?.(item.id);
-    });
-    return button;
+  private createEditButtons(item: LibraryItem): HTMLElement | null {
+    if (item.format !== 'png') return null;
+    const buttons: HTMLElement[] = [];
+    const dimensions = item.dimensions;
+    if (
+      this.options.onEditSprite &&
+      dimensions &&
+      isCharacterSheetSize(dimensions.width, dimensions.height)
+    ) {
+      const spriteButton = el('button', {
+        class: 'btn btn-small btn-primary lib-edit-sprite',
+        text: 'Abrir en editor de sprites',
+        attrs: { type: 'button' },
+      });
+      spriteButton.addEventListener('click', () => {
+        this.options.onEditSprite?.(item.id);
+      });
+      buttons.push(spriteButton);
+    }
+    if (this.options.onEditInEditor) {
+      const pixelButton = el('button', {
+        class: 'btn btn-small lib-edit-pixel',
+        text: 'Abrir en editor de pixel art',
+        attrs: { type: 'button' },
+      });
+      pixelButton.addEventListener('click', () => {
+        this.options.onEditInEditor?.(item.id);
+      });
+      buttons.push(pixelButton);
+    }
+    if (buttons.length === 0) return null;
+    return el('div', { class: 'lib-edit-actions' }, ...buttons);
   }
 
   private createRestoreBuiltinButton(item: LibraryItem): HTMLElement | null {

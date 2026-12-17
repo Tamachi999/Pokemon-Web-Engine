@@ -34,7 +34,7 @@ import { LibraryView } from './LibraryView';
 import { MapEditorView } from './MapEditorView';
 import { PixelEditorView, type PixelSaveDraft } from './PixelEditorView';
 
-type StudioView = 'game' | 'map' | 'library' | 'pixel';
+type StudioView = 'game' | 'map' | 'library' | 'pixel' | 'sprite';
 type DrawerPanel = 'hierarchy' | 'inspector' | 'console';
 type ConsoleTab = 'resources' | 'log';
 type LogTone = 'info' | 'ok' | 'error';
@@ -87,6 +87,7 @@ const APP_TEMPLATE = `
         <button type="button" class="tab" data-view="map" role="tab" aria-selected="false">Mapa</button>
         <button type="button" class="tab" data-view="library" role="tab" aria-selected="false">Biblioteca</button>
         <button type="button" class="tab" data-view="pixel" role="tab" aria-selected="false">Pixel</button>
+        <button type="button" class="tab" data-view="sprite" role="tab" aria-selected="false">Sprite</button>
       </nav>
       <div class="workspace-panel-toggles" role="group" aria-label="Mostrar u ocultar paneles">
         <button type="button" class="panel-visibility is-active" data-panel-visibility="hierarchy" aria-pressed="true">Jerarquía</button>
@@ -146,6 +147,7 @@ const APP_TEMPLATE = `
         <section class="library-view map-view" data-role="map-view" aria-label="Editor de mapas" hidden></section>
         <section class="library-view" data-role="library-view" aria-label="Biblioteca de recursos" hidden></section>
         <section class="library-view pixel-view" data-role="pixel-view" aria-label="Editor de pixel art" hidden></section>
+        <section class="library-view pixel-view sprite-view" data-role="sprite-view" aria-label="Editor de sprites" hidden></section>
       </main>
       <aside class="panel panel-inspector" data-panel="inspector" aria-label="Inspector">
         <header class="panel-head">
@@ -189,6 +191,7 @@ export class StudioApp {
   private libraryView: LibraryView | null = null;
   private mapEditorView: MapEditorView | null = null;
   private pixelEditorView: PixelEditorView | null = null;
+  private spriteEditorView: PixelEditorView | null = null;
   private activeView: StudioView = 'game';
   private suppressReadyToast = false;
   private resetTouchDirections: () => void = () => undefined;
@@ -198,6 +201,7 @@ export class StudioApp {
   private mapViewEl!: HTMLElement;
   private libraryViewEl!: HTMLElement;
   private pixelViewEl!: HTMLElement;
+  private spriteViewEl!: HTMLElement;
   private gameToolbar!: HTMLDivElement;
   private viewTabs: HTMLButtonElement[] = [];
   private hierarchyPanelEl!: HTMLDivElement;
@@ -239,6 +243,7 @@ export class StudioApp {
     this.mapViewEl = this.mustQuery<HTMLElement>('[data-role="map-view"]');
     this.libraryViewEl = this.mustQuery<HTMLElement>('[data-role="library-view"]');
     this.pixelViewEl = this.mustQuery<HTMLElement>('[data-role="pixel-view"]');
+    this.spriteViewEl = this.mustQuery<HTMLElement>('[data-role="sprite-view"]');
     this.gameToolbar = this.mustQuery<HTMLDivElement>('[data-role="game-toolbar"]');
     this.viewTabs = [...this.root.querySelectorAll<HTMLButtonElement>('[data-view]')];
     this.hierarchyPanelEl = this.mustQuery<HTMLDivElement>('[data-role="hierarchy-panel"]');
@@ -322,6 +327,10 @@ export class StudioApp {
         this.switchView('pixel');
         void this.pixelEditorView?.openLibraryItem(itemId);
       },
+      onEditSprite: (itemId) => {
+        this.switchView('sprite');
+        void this.spriteEditorView?.openLibraryItem(itemId);
+      },
       onResourceReverted: (item) => {
         this.restartGameIfResourceInUse(item);
       },
@@ -355,6 +364,19 @@ export class StudioApp {
       validateSave: (draft) => this.pixelSaveBlockReason(draft),
     });
     this.pixelEditorView.init();
+
+    this.spriteEditorView = new PixelEditorView(this.spriteViewEl, {
+      mode: 'sprite',
+      getService: () => this.libraryService,
+      onSaved: (item, isNew) => this.handlePixelResourceSaved(item, isNew),
+      onLog: (message, tone) => {
+        this.appendLog(message, tone);
+        this.renderWorkspacePanels();
+      },
+      onStateChange: () => this.renderWorkspacePanels(),
+      validateSave: (draft) => this.pixelSaveBlockReason(draft),
+    });
+    this.spriteEditorView.init();
     if (!this.projectStoragePersistent) {
       this.mapEditorView.showNotice(
         'El almacenamiento de proyectos (IndexedDB) no está disponible: los cambios del editor solo durarán esta sesión.',
@@ -469,7 +491,13 @@ export class StudioApp {
     for (const tab of this.viewTabs) {
       tab.addEventListener('click', () => {
         const view = tab.dataset.view;
-        if (view === 'game' || view === 'map' || view === 'library' || view === 'pixel') {
+        if (
+          view === 'game' ||
+          view === 'map' ||
+          view === 'library' ||
+          view === 'pixel' ||
+          view === 'sprite'
+        ) {
           this.switchView(view);
         }
       });
@@ -483,11 +511,13 @@ export class StudioApp {
 
     if (previous === 'library') this.libraryView?.onHide();
     if (previous === 'map') this.mapEditorView?.onHide();
+    if (previous === 'sprite') this.spriteEditorView?.onHide();
 
     this.gameView.hidden = view !== 'game';
     this.mapViewEl.hidden = view !== 'map';
     this.libraryViewEl.hidden = view !== 'library';
     this.pixelViewEl.hidden = view !== 'pixel';
+    this.spriteViewEl.hidden = view !== 'sprite';
     this.gameToolbar.hidden = view !== 'game';
     for (const tab of this.viewTabs) {
       const active = tab.dataset.view === view;
@@ -498,6 +528,7 @@ export class StudioApp {
     if (view === 'library') this.libraryView?.onShow();
     if (view === 'map') this.mapEditorView?.onShow();
     if (view === 'pixel') this.pixelEditorView?.onShow();
+    if (view === 'sprite') this.spriteEditorView?.onShow();
 
     if (view === 'game') {
       this.game?.setInputEnabled(true);
@@ -916,25 +947,47 @@ export class StudioApp {
         }),
       );
     } else {
-      const context = this.pixelEditorView?.getContext() ?? null;
+      const isSprite = this.activeView === 'sprite';
+      const context =
+        (isSprite ? this.spriteEditorView?.getContext() : this.pixelEditorView?.getContext()) ?? null;
       if (!context) {
-        nodes.push(el('p', { class: 'ws-hint', text: 'No hay ningún lienzo abierto en el editor de pixel art.' }));
+        nodes.push(
+          el('p', {
+            class: 'ws-hint',
+            text: isSprite
+              ? 'No hay ningún spritesheet abierto en el editor de sprites.'
+              : 'No hay ningún lienzo abierto en el editor de pixel art.',
+          }),
+        );
       } else {
         const symmetry =
           [context.mirrorX ? 'horizontal ↔' : '', context.mirrorY ? 'vertical ↕' : '']
             .filter((part) => part.length > 0)
             .join(' y ') || 'Desactivada';
+        const frameRows: HTMLElement[] = [];
+        if (isSprite && context.activeFrame) {
+          frameRows.push(this.infoRow('Fotograma activo', context.activeFrame));
+          if (context.previewDirection) {
+            frameRows.push(this.infoRow('Vista previa', context.previewDirection));
+          }
+        }
         nodes.push(
-          el('p', { class: 'ws-kicker', text: 'Editor de pixel art' }),
+          el('p', { class: 'ws-kicker', text: isSprite ? 'Editor de sprites' : 'Editor de pixel art' }),
           el('p', { class: 'ws-project-name', text: context.sourceName }),
-          this.infoRow('Lienzo', `${context.width} × ${context.height} px`),
+          this.infoRow(
+            'Lienzo',
+            isSprite
+              ? `${context.width} × ${context.height} px (spritesheet 3×4)`
+              : `${context.width} × ${context.height} px`,
+          ),
+          ...frameRows,
           this.infoRow(
             'Modo',
             context.editingImported
               ? 'Recurso importado (se actualiza)'
               : context.editingBuiltin
                 ? 'Recurso incluido (se guarda tu versión)'
-                : 'Lienzo nuevo (se guarda como importado)',
+                : 'Borrador nuevo (se guarda como importado)',
           ),
           this.infoRow('Herramienta', context.toolLabel),
           this.infoRow('Color', context.colorHex),
@@ -949,7 +1002,9 @@ export class StudioApp {
           this.infoRow('Guardado', context.dirty ? 'Cambios sin guardar' : 'Al día'),
           el('p', {
             class: 'ws-hint',
-            text: 'Dibuja en el lienzo (con capas y selección) y pulsa Guardar para crear o actualizar el recurso PNG en la biblioteca; también puedes exportar el PNG o importar un archivo como lienzo nuevo.',
+            text: isSprite
+              ? 'Toca un fotograma en la hoja o en la lista, dibuja dentro de sus 16×16 px y usa la vista previa para comprobar la animación de caminar. Guardar actualiza el mismo spritesheet 48×64 de la biblioteca.'
+              : 'Dibuja en el lienzo (con capas y selección) y pulsa Guardar para crear o actualizar el recurso PNG en la biblioteca; también puedes exportar el PNG o importar un archivo como lienzo nuevo.',
           }),
         );
       }
@@ -991,7 +1046,7 @@ export class StudioApp {
     return true;
   }
 
-  /** Un recurso de pixel art se guardo en la biblioteca: refresca y reinicia el juego si estaba en uso. */
+  /** Un recurso PNG (pixel art o sprite) se guardo en la biblioteca: refresca y reinicia el juego si estaba en uso. */
   private handlePixelResourceSaved(item: LibraryItem, isNew: boolean): void {
     this.appendLog(
       isNew

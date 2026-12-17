@@ -63,7 +63,7 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 ## Fase 4 — Editores gráficos y audio
 - [x] Rediseño de interfaz tipo Unity (D-016): paneles Jerarquía/Viewport/Inspector/Recursos-Console en escritorio y cajones en móvil. (`StudioApp.ts`, `styles.css`; Jerarquía navega mapas, Inspector muestra contexto/estado y Recursos/Consola lista recursos del proyecto y registro de mensajes; `MapEditorView` expone contexto y `selectMapById`, `LibraryView` avisa de importados/eliminados)
 - [x] Editor de pixel art (base, D-017/D-018/D-019): lápiz, pincel 1–4 px, borrador, relleno, cuentagotas, línea, rectángulo (contorno), paleta/color, cuadrícula, zoom 1–24×, simetría ↔/↕, mover vista, deshacer/rehacer (50 pasos), lienzos nuevos 64×32 y 48×64, selección rectangular con copiar/cortar/pegar/mover/borrar, capas (hasta 8: añadir, duplicar, reordenar, ocultar y eliminar; se aplanan al guardar/exportar), apertura de PNG de la biblioteca, importación de PNG local como lienzo nuevo, exportación a PNG, guardado como recurso nuevo y actualización del mismo recurso (importado o incluido modificado, con restauración del original). Pendientes: tamaños personalizados en la UI, transformar/voltear selección, opacidad por capa y persistencia de capas.
-- [ ] Editor de sprites.
+- [x] Editor de sprites (base, D-020): modo spritesheet del editor para hojas de personaje 48×64 (3×4 fotogramas de 16×16), rejilla y fotograma activo en el lienzo, edición confinada al fotograma, voltear ↔/↕, copiar/pegar/vaciar fotograma, vista previa en bucle de la animación de caminar por dirección, importación/exportación PNG 48×64 y guardado en el mismo recurso. Pendientes de 7.2: corte de hojas de otros tamaños, cambio de dimensiones/número de fotogramas, reordenar/insertar fotogramas y umbral de transparencia.
 - [ ] Editor de animaciones.
 - [ ] Editor de tilesets.
 - [ ] Editor de audio.
@@ -71,7 +71,7 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 - [ ] Deshacer/rehacer donde corresponda.
 
 **Aceptación:** crear o modificar un recurso, guardarlo en la biblioteca y usarlo en el juego.  
-**Estado:** EN PROGRESO (2026-12-17). Completados el espacio de trabajo tipo Unity base (D-016) y el editor de pixel art con selección, capas e importación/exportación PNG (D-017/D-018/D-019); evidencia: `npm run typecheck` sin errores, `npm test` 13 archivos / 166 pruebas en verde, `npm run build` correcto y servidor Vite (200). **Verificación manual pendiente** del layout (escritorio ≥1024 px, horizontal 600–1023 px y cajones en móvil) y de las nuevas funciones del editor en el navegador/móvil, además de los editores de sprites, animaciones, tilesets, audio e importación/exportación de proyectos.
+**Estado:** EN PROGRESO (2026-12-17). Completados el espacio de trabajo tipo Unity base (D-016), el editor de pixel art con selección, capas e importación/exportación PNG (D-017/D-018/D-019) y el editor de sprites 48×64 base (D-020); evidencia: `npm run typecheck` sin errores, `npm test` 14 archivos / 173 pruebas en verde, `npm run build` correcto y servidor Vite (200). **Verificación manual pendiente** del layout (escritorio ≥1024 px, horizontal 600–1023 px y cajones en móvil) y de las funciones de ambos editores en el navegador/móvil, además de los editores de animaciones, tilesets, audio e importación/exportación de proyectos.
 
 ## Fase 5 — Sistemas RPG
 - [ ] Modelo de criaturas.

@@ -255,8 +255,12 @@ function enqueueFillTarget(
   y: number,
   target: Rgba,
   color: Rgba,
+  left: number,
+  top: number,
+  right: number,
+  bottom: number,
 ): number {
-  if (x < 0 || y < 0 || x >= buffer.width || y >= buffer.height) return tail;
+  if (x < left || y < top || x >= right || y >= bottom) return tail;
   const index = y * buffer.width + x;
   const offset = index * 4;
   const { data } = buffer;
@@ -273,25 +277,47 @@ function enqueueFillTarget(
   return tail + 1;
 }
 
-/** Rellena por contigüidad (4 vecinos) la zona del color pulsado. */
-export function floodFill(buffer: PixelBuffer, x: number, y: number, color: Rgba): boolean {
+/**
+ * Rellena por contigüidad (4 vecinos) la zona del color pulsado.
+ * Con bounds opcional el relleno no sale de ese rectangulo (p. ej. un fotograma).
+ */
+export function floodFill(
+  buffer: PixelBuffer,
+  x: number,
+  y: number,
+  color: Rgba,
+  bounds?: PixelRect,
+): boolean {
   if (!Number.isInteger(x) || !Number.isInteger(y)) return false;
   if (x < 0 || y < 0 || x >= buffer.width || y >= buffer.height) return false;
   const { width, height } = buffer;
+  let left = 0;
+  let top = 0;
+  let right = width;
+  let bottom = height;
+  if (bounds) {
+    const clipped = clampRect(bounds, width, height);
+    if (!clipped) return false;
+    left = clipped.x;
+    top = clipped.y;
+    right = clipped.x + clipped.width;
+    bottom = clipped.y + clipped.height;
+    if (x < left || y < top || x >= right || y >= bottom) return false;
+  }
   const target = getPixel(buffer, x, y);
   if (!target || sameColor(target, color)) return false;
   const fillColor: Rgba = { r: color.r, g: color.g, b: color.b, a: color.a };
-  const queue = new Int32Array(width * height);
-  let tail = enqueueFillTarget(queue, 0, buffer, x, y, target, fillColor);
+  const queue = new Int32Array((right - left) * (bottom - top));
+  let tail = enqueueFillTarget(queue, 0, buffer, x, y, target, fillColor, left, top, right, bottom);
   let head = 0;
   while (head < tail) {
     const index = queue[head++] ?? 0;
     const cx = index % width;
     const cy = (index - cx) / width;
-    tail = enqueueFillTarget(queue, tail, buffer, cx - 1, cy, target, fillColor);
-    tail = enqueueFillTarget(queue, tail, buffer, cx + 1, cy, target, fillColor);
-    tail = enqueueFillTarget(queue, tail, buffer, cx, cy - 1, target, fillColor);
-    tail = enqueueFillTarget(queue, tail, buffer, cx, cy + 1, target, fillColor);
+    tail = enqueueFillTarget(queue, tail, buffer, cx - 1, cy, target, fillColor, left, top, right, bottom);
+    tail = enqueueFillTarget(queue, tail, buffer, cx + 1, cy, target, fillColor, left, top, right, bottom);
+    tail = enqueueFillTarget(queue, tail, buffer, cx, cy - 1, target, fillColor, left, top, right, bottom);
+    tail = enqueueFillTarget(queue, tail, buffer, cx, cy + 1, target, fillColor, left, top, right, bottom);
   }
   return true;
 }
