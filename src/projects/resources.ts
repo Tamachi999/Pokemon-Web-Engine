@@ -12,6 +12,7 @@ export function collectProjectResourceIds(project: Project): string[] {
   for (const tileset of project.tilesets) ids.add(tileset.resourceId);
   for (const map of project.maps) {
     for (const npc of map.npcs) ids.add(npc.spriteResourceId);
+    if (map.musicResourceId) ids.add(map.musicResourceId);
   }
   ids.add(project.audio.musicResourceId);
   ids.add(project.audio.sfxInteractResourceId);

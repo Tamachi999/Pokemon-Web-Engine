@@ -10,6 +10,7 @@ import {
   type ProjectOverrides,
 } from '../projects/overrides';
 import { builtinLibraryItems, toBuiltinOverrideItem, toImportedItem } from './catalog';
+import type { BundleResourceDraft, ParsedBundleResource } from './projectBundle';
 import { IMPORTED_RESOURCE_VERSION, type ImportedResourceRecord, type LibraryItem } from './model';
 import {
   MAX_AUDIO_SECONDS,
@@ -371,6 +372,94 @@ export class LibraryService {
 
     this.importedItems = this.importedItems.filter((candidate) => candidate.id !== id);
     this.releasePreviewUrl(item.previewUrl);
+    return { ok: true };
+  }
+
+  /**
+   * Registros guardados (importados y recursos incluidos modificados) con sus
+   * bytes, para exportar un paquete de proyecto. Si el almacen falla devuelve [].
+   */
+  async exportBundleResources(): Promise<BundleResourceDraft[]> {
+    let records: ImportedResourceRecord[];
+    try {
+      records = await this.store.list();
+    } catch {
+      return [];
+    }
+    const drafts: BundleResourceDraft[] = [];
+    for (const record of records) {
+      let bytes: Uint8Array;
+      try {
+        bytes = new Uint8Array(await record.blob.arrayBuffer());
+      } catch {
+        continue;
+      }
+      drafts.push({
+        id: record.id,
+        name: record.name,
+        category: record.category,
+        description: record.description,
+        tags: [...record.tags],
+        format: record.format,
+        version: record.version,
+        ...(record.dimensions ? { dimensions: record.dimensions } : {}),
+        ...(record.durationSeconds !== undefined ? { durationSeconds: record.durationSeconds } : {}),
+        sizeBytes: bytes.byteLength,
+        sha256: record.sha256,
+        importedAt: record.importedAt,
+        thumbnailDataUrl: record.thumbnailDataUrl,
+        bytes,
+      });
+    }
+    return drafts;
+  }
+
+  /**
+   * Restaura recursos de un paquete validado conservando sus IDs (sustituye los
+   * existentes con el mismo ID). Verifica el SHA-256 de cada archivo antes de
+   * guardarlo y recarga la biblioteca en memoria.
+   */
+  async restoreBundleResources(
+    resources: readonly ParsedBundleResource[],
+  ): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
+    for (const resource of resources) {
+      if (sha256Hex(resource.bytes) !== resource.sha256) {
+        return {
+          ok: false,
+          error: `El recurso «${resource.name}» no coincide con su huella SHA-256.`,
+        };
+      }
+    }
+    for (const resource of resources) {
+      const copy = new Uint8Array(resource.bytes.byteLength);
+      copy.set(resource.bytes);
+      const record: ImportedResourceRecord = {
+        origin: 'imported',
+        id: resource.id,
+        name: resource.name,
+        category: resource.category,
+        description: resource.description,
+        tags: [...resource.tags],
+        format: resource.format,
+        version: resource.version,
+        ...(resource.dimensions ? { dimensions: resource.dimensions } : {}),
+        ...(resource.durationSeconds !== undefined ? { durationSeconds: resource.durationSeconds } : {}),
+        sizeBytes: copy.byteLength,
+        sha256: resource.sha256,
+        importedAt: resource.importedAt,
+        thumbnailDataUrl: resource.thumbnailDataUrl,
+        blob: new Blob([copy], { type: formatMimeType(resource.format) }),
+      };
+      try {
+        await this.store.put(record);
+      } catch {
+        return {
+          ok: false,
+          error: `No se pudo guardar el recurso «${resource.name}» en este navegador.`,
+        };
+      }
+    }
+    await this.init();
     return { ok: true };
   }
 

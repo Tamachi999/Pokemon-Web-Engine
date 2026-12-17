@@ -276,5 +276,16 @@
 - **Verificación automática:** `npm run typecheck` sin errores; `npm test` 16 archivos / 194 pruebas en verde; `npm run build` correcto; servidor Vite 200.
 - **Pendientes:** verificación manual en el móvil; fundidos, normalización, edición multipaso, volumen de música editable y persistir recortes como ajuste del recurso.
 
+## Sesión 21 — Fase 4: exportar/importar proyecto portable (2026-12-17)
+- **Motivo:** completar la especificación 7.6 de la Fase 4 con un paquete portable que incluya proyecto, ajustes y recursos importados/modificados.
+- **Decisión (D-026):** un único JSON `pokemon-rpg-studio-project-bundle` v1 con recursos en base64 (sin ZIP ni dependencias), exportando solo los recursos necesarios para el borrador y los ajustes; al importar se conservan los IDs, se valida todo el contenido como no confiable y se verifica el SHA-256 real de cada archivo antes de guardarlo.
+- **Lógica pura (`src/library/projectBundle.ts`):** `encodeBase64`/`decodeBase64`, `createProjectBundle`, `serializeProjectBundle`, `parseProjectBundle` (formato, versión, tipos, tamaños, base64, `inspectResourceFile`, coherencia formato/categoría, dimensiones, miniatura, IDs, recursos incluidos, ajustes con `slotShapeIncompatibility` y `validateProject`); límites de 256 recursos, 64 MB totales, 2 MB por PNG y 24 MB por audio.
+- **Biblioteca (`src/library/libraryService.ts`):** `exportBundleResources()` (registros guardados con bytes) y `restoreBundleResources()` (verifica SHA-256, guarda conservando IDs y recarga con `init()`). `src/projects/resources.ts` incluye ahora `map.musicResourceId`.
+- **Aplicación e interfaz (`src/app/LibraryView.ts`, `src/app/StudioApp.ts`, `src/app/styles.css`):** barra «Proyecto portable» en la lista de la Biblioteca con «Exportar proyecto» e «Importar proyecto…»; `StudioApp.exportProjectBundle` (borrador actual + ajustes + recursos necesarios, descarga `proyecto-<slug>.json`) e `importProjectBundleFile` (límite 100 MB, lectura JSON, validación, restauración de recursos, `setOverride`, guardado del proyecto, `reloadBaseProject`, sincronización de animación/audio, refresco de Biblioteca y reinicio del juego); estilos `.lib-project-bar`/`.lib-project-label`.
+- **Pruebas:** nuevo `tests/unit/projectBundle.test.ts` con 11 pruebas (base64, ida y vuelta, recursos importados/modificados, rechazos de contenido manipulado, ajustes, proyecto inválido y restauración/exportación con `LibraryService`).
+- **Documentación:** D-026, `docs/ARCHITECTURE.md` (sección 22), `docs/ROADMAP.md` (Fase 4 marcada como implementada con verificación manual pendiente), `docs/TESTING.md` (sección + lista consolidada), `README.md` y este registro.
+- **Verificación automática:** `npm run typecheck` sin errores; `npm test` 17 archivos / 205 pruebas en verde; `npm run build` correcto; servidor Vite 200.
+- **Pendientes:** verificación manual en el móvil de toda la Fase 4 (lista consolidada en `docs/TESTING.md`); extras opcionales (exportar recursos no usados/favoritos, ZIP, vista previa previa a importar).
+
 ## Próxima tarea concreta
-Continuar la Fase 4 con la **importación/exportación de proyectos** (especificación 7.6): exportar el proyecto completo (proyecto, ajustes y recursos importados/modificados) a un archivo y volver a importarlo validándolo antes de aplicarlo.
+Verificación manual de la Fase 4 en el móvil con la lista consolidada de `docs/TESTING.md`; cuando el usuario la acepte, iniciar la Fase 5 (sistemas RPG) por el modelo de criaturas.

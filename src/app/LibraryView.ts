@@ -80,6 +80,10 @@ export interface LibraryViewOptions {
   readonly onEditTileset?: (itemId: string) => void;
   /** Un recurso incluido restaurado a su version original (p. ej. para reiniciar el juego). */
   readonly onResourceReverted?: (item: LibraryItem) => void;
+  /** Exporta el proyecto actual a un archivo portable (proyecto + ajustes + recursos). */
+  readonly onExportProject?: () => Promise<{ ok: boolean; message: string }>;
+  /** Importa un proyecto desde un archivo portable (se valida antes de aplicarlo). */
+  readonly onImportProjectFile?: (file: File) => Promise<{ ok: boolean; message: string }>;
 }
 
 type Child = Node | string | null | undefined | false;
@@ -321,6 +325,71 @@ export class LibraryView {
       attrs: { role: 'status', 'aria-live': 'polite', 'data-role': 'lib-list-status', hidden: '' },
     });
 
+    const projectActions: HTMLElement[] = [];
+    if (this.options.onExportProject) {
+      const exportBtn = el('button', {
+        class: 'btn btn-small',
+        text: 'Exportar proyecto',
+        attrs: {
+          type: 'button',
+          title: 'Descarga un archivo con el proyecto, los ajustes y los recursos importados que usa',
+        },
+      });
+      exportBtn.addEventListener('click', () => {
+        const run = this.options.onExportProject;
+        if (!run) return;
+        exportBtn.disabled = true;
+        void run()
+          .then((result) => {
+            exportBtn.disabled = false;
+            this.setStatusElement(this.listStatusEl, result.message, result.ok ? 'ok' : 'error');
+          })
+          .catch(() => {
+            exportBtn.disabled = false;
+            this.setStatusElement(this.listStatusEl, 'No se pudo exportar el proyecto.', 'error');
+          });
+      });
+      projectActions.push(exportBtn);
+    }
+    if (this.options.onImportProjectFile) {
+      const fileInput = el('input', {
+        attrs: { type: 'file', accept: '.json,application/json', hidden: '', 'aria-label': 'Archivo de proyecto portable' },
+      });
+      const importProjectBtn = el('button', {
+        class: 'btn btn-small',
+        text: 'Importar proyecto…',
+        attrs: { type: 'button', title: 'Sustituye el proyecto actual por uno exportado (se valida antes)' },
+      });
+      fileInput.addEventListener('change', () => {
+        const file = fileInput.files?.[0];
+        fileInput.value = '';
+        const run = this.options.onImportProjectFile;
+        if (!file || !run) return;
+        importProjectBtn.disabled = true;
+        this.setStatusElement(this.listStatusEl, 'Importando proyecto…', 'ok');
+        void run(file)
+          .then((result) => {
+            importProjectBtn.disabled = false;
+            this.setStatusElement(this.listStatusEl, result.message, result.ok ? 'ok' : 'error');
+          })
+          .catch(() => {
+            importProjectBtn.disabled = false;
+            this.setStatusElement(this.listStatusEl, 'No se pudo importar el proyecto.', 'error');
+          });
+      });
+      importProjectBtn.addEventListener('click', () => fileInput.click());
+      projectActions.push(importProjectBtn, fileInput);
+    }
+    const projectBar =
+      projectActions.length > 0
+        ? el(
+            'div',
+            { class: 'lib-project-bar' },
+            el('span', { class: 'lib-project-label', text: 'Proyecto portable:' }),
+            ...projectActions,
+          )
+        : null;
+
     this.viewList = el(
       'div',
       { class: 'lib-list' },
@@ -337,6 +406,7 @@ export class LibraryView {
       ),
       el('div', { class: 'lib-filters' }, this.categoriesEl, this.tagsEl),
       el('div', { class: 'lib-summary' }, this.countEl, this.favFilterBtn),
+      projectBar,
       this.listStatusEl,
       this.gridEl,
       this.emptyEl,

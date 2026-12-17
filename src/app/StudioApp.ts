@@ -35,7 +35,9 @@ import { MapEditorView } from './MapEditorView';
 import { PixelEditorView, type PixelSaveDraft } from './PixelEditorView';
 import { AnimationEditorView } from './AnimationEditorView';
 import { AudioEditorView } from './AudioEditorView';
-import { inspectResourceFile, validateImportMetadata } from '../library/importResource';
+import { formatBytes, inspectResourceFile, slugifyResourceName, validateImportMetadata } from '../library/importResource';
+import { createProjectBundle, parseProjectBundle, serializeProjectBundle } from '../library/projectBundle';
+import { RESOURCE_LIBRARY } from '../assets/library';
 
 type StudioView = 'game' | 'map' | 'library' | 'pixel' | 'sprite' | 'tileset' | 'animation' | 'audio';
 type DrawerPanel = 'hierarchy' | 'inspector' | 'console';
@@ -356,6 +358,8 @@ export class StudioApp {
       onResourceReverted: (item) => {
         this.restartGameIfResourceInUse(item);
       },
+      onExportProject: () => this.exportProjectBundle(),
+      onImportProjectFile: (file) => this.importProjectBundleFile(file),
     });
     this.libraryView.init();
     if (!this.libraryService.hasPersistentStorage()) {
@@ -542,6 +546,138 @@ export class StudioApp {
       this.projectStore = new MemoryProjectStore();
       return null;
     }
+  }
+
+  /** Descarga el proyecto actual como archivo portable (proyecto + ajustes + recursos). */
+  private async exportProjectBundle(): Promise<{ ok: boolean; message: string }> {
+    const service = this.libraryService;
+    if (!service) return { ok: false, message: 'La biblioteca todavía no está lista.' };
+    const project = this.mapEditorView?.getDraftProject() ?? this.baseProject;
+    const overrides = service.getOverrides();
+    const needed = new Set<string>(collectProjectResourceIds(project));
+    for (const key of ['musicResourceId', 'playerSpriteResourceId', 'tilesetResourceId'] as const) {
+      const resourceId = overrides[key];
+      if (resourceId) needed.add(resourceId);
+    }
+    const drafts = await service.exportBundleResources();
+    const resources = drafts.filter((draft) => needed.has(draft.id));
+    const builtinIds = new Set(RESOURCE_LIBRARY.map((resource) => resource.id));
+    const missing = [...needed].filter(
+      (id) => !builtinIds.has(id) && !resources.some((resource) => resource.id === id),
+    );
+    if (missing.length > 0) {
+      const message = `No se puede exportar: faltan recursos no incluidos (${missing.join(', ')}).`;
+      this.appendLog(message, 'error');
+      return { ok: false, message };
+    }
+    try {
+      const bundle = createProjectBundle({
+        project,
+        overrides,
+        resources,
+        exportedAt: new Date().toISOString(),
+      });
+      const bytes = new TextEncoder().encode(serializeProjectBundle(bundle));
+      this.downloadBytes(bytes, 'application/json', `proyecto-${slugifyResourceName(project.name)}.json`);
+      const count = resources.length;
+      const message = `Proyecto «${project.name}» exportado (${count} recurso${count === 1 ? '' : 's'} incluido${
+        count === 1 ? '' : 's'
+      }, ${formatBytes(bytes.byteLength)}).`;
+      this.appendLog(message, 'ok');
+      return { ok: true, message };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No se pudo exportar el proyecto.';
+      this.appendLog(message, 'error');
+      return { ok: false, message };
+    }
+  }
+
+  /** Importa un proyecto portable validado, restaura sus recursos y reinicia el juego. */
+  private async importProjectBundleFile(file: File): Promise<{ ok: boolean; message: string }> {
+    const service = this.libraryService;
+    if (!service) return { ok: false, message: 'La biblioteca todavía no está lista.' };
+    const store = this.projectStore;
+    if (!store) return { ok: false, message: 'El almacenamiento de proyectos todavía no está listo.' };
+    if (file.size > 100 * 1024 * 1024) {
+      const message = 'Proyecto no importado: el archivo supera el máximo de 100 MB.';
+      this.appendLog(message, 'error');
+      return { ok: false, message };
+    }
+    let projectName = '';
+    let resourceCount = 0;
+    try {
+      const json: unknown = JSON.parse(await file.text());
+      const builtinResources = RESOURCE_LIBRARY.map((resource) => ({
+        id: resource.id,
+        category: resource.category,
+        ...(resource.dimensions ? { dimensions: resource.dimensions } : {}),
+      }));
+      const result = parseProjectBundle(json, {
+        builtinResources,
+        builtinIds: new Set(RESOURCE_LIBRARY.map((resource) => resource.id)),
+      });
+      if (!result.ok) {
+        const message = `Proyecto no importado: ${result.errors.slice(0, 3).join(' ')}`;
+        this.appendLog(message, 'error');
+        return { ok: false, message };
+      }
+      const { bundle } = result;
+      const restored = await service.restoreBundleResources(bundle.resources);
+      if (!restored.ok) {
+        const message = `Proyecto no importado: ${restored.error}`;
+        this.appendLog(message, 'error');
+        return { ok: false, message };
+      }
+      if (!(await service.setOverride(bundle.overrides))) {
+        const message = 'No se pudieron guardar los ajustes del proyecto importado.';
+        this.appendLog(message, 'error');
+        return { ok: false, message };
+      }
+      await store.save(bundle.project);
+      projectName = bundle.project.name;
+      resourceCount = bundle.resources.length;
+      this.baseProject = bundle.project;
+      this.project = applyProjectOverrides(bundle.project, bundle.overrides);
+    } catch {
+      const message = 'Proyecto no importado: el archivo no es un JSON válido o no se pudo guardar.';
+      this.appendLog(message, 'error');
+      return { ok: false, message };
+    }
+
+    this.mapEditorView?.reloadBaseProject();
+    this.animationEditorView?.syncFromProject(true);
+    this.audioEditorView?.syncFromProject(true);
+    this.libraryView?.refresh();
+    this.store?.clear();
+    this.hideDialogue();
+    this.suppressReadyToast = true;
+    this.mountGame(null);
+    this.renderWorkspacePanels();
+    const message = `Proyecto «${projectName}» importado (${resourceCount} recurso${
+      resourceCount === 1 ? '' : 's'
+    } del paquete restaurado${resourceCount === 1 ? '' : 's'}). El juego se reinició.`;
+    this.appendLog(message, 'ok');
+    return { ok: true, message };
+  }
+
+  private downloadBytes(bytes: Uint8Array, mime: string, fileName: string): void {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    const url = URL.createObjectURL(new Blob([copy], { type: mime }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.style.display = 'none';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // La URL temporal ya no es valida.
+      }
+    }, 1000);
   }
 
   private async saveProjectFromEditor(
