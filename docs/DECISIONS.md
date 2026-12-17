@@ -60,6 +60,17 @@ Se crean solo los módulos con contenido real: `src/app/` (UI), `src/engine/` (a
 **Estado:** ANOTADA (2026-12-16)  
 Se mantiene el nombre "Pokémon RPG Studio" indicado en la especificación. El registro del nombre comercial puede suponer un riesgo de marca registrada de Nintendo/The Pokémon Company. Antes de cualquier distribución pública, revisar el nombre del producto. El contenido del repositorio y de la biblioteca es original y no usa recursos oficiales.
 
+## D-012 — Controles, interacción y límites del prototipo de Fase 1
+**Estado:** CONFIRMADA (2026-12-16)  
+**Contexto:** primer prototipo jugable sin editores ni biblioteca dinámica todavía.  
+**Decisión:**
+- Movimiento en cuatro direcciones sobre un solo eje por vez (prioridad de lectura: arriba, abajo, izquierda, derecha). Velocidad y zoom salen de `project.game`.
+- La interacción se lee con `E`/`Espacio` sobre la casilla enfrentada y resuelve primero NPC y luego cartel. No existe aún sistema de eventos/scripts; la interacción directa se reemplazará en Fase 6 sin cambiar el modelo de proyecto.
+- La UI no importa Phaser: consume `StudioBus` (eventos `hud:message`, `game:ready`) y el handle `RpgGameHandle` (`getSnapshot`, `resetToSpawn`, `playSaveSfx`, `destroy`).
+- Guardado: `mapId`, posición en píxeles, dirección, flags (`talkedToNpc`, `readSign`, `interactions`) y fecha ISO. Solo existe la versión 1 del formato de guardado.
+- La escena se registra como instancia de `RpgScene` en `config.scene` (Phaser 4 la acepta vía `createSceneFromInstance`), con los datos inyectados por constructor.
+**Consecuencias:** el guardado y la UI sobreviven a cambios internos del motor; ampliar el estado persistido exige subir `SAVE_FORMAT_VERSION` y migrar en `migrateSave`.
+
 ## Plantilla para nuevas decisiones
 ### D-XXX — Título
 - Estado: PROPUESTA / CONFIRMADA / RECHAZADA

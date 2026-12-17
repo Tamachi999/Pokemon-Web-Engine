@@ -1,0 +1,351 @@
+// Escena RPG de la Fase 1: adapta los datos del proyecto a Phaser 4.
+// No contiene reglas de negocio: lee el modelo, construye tilemap/NPC/jugador y emite eventos.
+
+import Phaser from 'phaser';
+import { getResource } from '../../assets/library';
+import type { AnimationDef, MapNpc, Project, ProjectMap, TilesetDef } from '../../projects/model';
+import { findMap } from '../../projects/validate';
+import {
+  DIRECTION_VECTORS,
+  facingTile,
+  pixelToTile,
+  tileToPixelCenter,
+  type Direction,
+} from '../../shared/grid';
+import {
+  createInitialFlags,
+  type GameFlags,
+  type GameSave,
+  type GameSnapshot,
+} from '../../storage/saveCodec';
+import type { StudioBus } from '../events';
+
+export const RPG_SCENE_KEY = 'rpg-world';
+
+export interface RpgSceneData {
+  readonly project: Project;
+  readonly bus: StudioBus;
+  readonly save: GameSave | null;
+}
+
+type HeldKeys = Record<'W' | 'A' | 'S' | 'D' | 'E' | 'SPACE', Phaser.Input.Keyboard.Key>;
+
+interface NpcInstance {
+  readonly def: MapNpc;
+  readonly sprite: Phaser.Types.Physics.Arcade.SpriteWithDynamicBody;
+  lineIndex: number;
+}
+
+const BODY_WIDTH = 10;
+const BODY_HEIGHT = 8;
+const BODY_OFFSET_X = 3;
+const BODY_OFFSET_Y = 8;
+
+export class RpgScene extends Phaser.Scene {
+  private readonly project: Project;
+  private readonly bus: StudioBus;
+  private readonly initialSave: GameSave | null;
+
+  private mapDef: ProjectMap | null = null;
+  private player: Phaser.Types.Physics.Arcade.SpriteWithDynamicBody | null = null;
+  private npcs: NpcInstance[] = [];
+  private cursors: Phaser.Types.Input.Keyboard.CursorKeys | null = null;
+  private heldKeys: HeldKeys | null = null;
+  private music: Phaser.Sound.BaseSound | null = null;
+
+  private tileSize = 16;
+  private facing: Direction = 'down';
+  private flags: GameFlags = createInitialFlags();
+  private ready = false;
+
+  constructor(data: RpgSceneData) {
+    super({ key: RPG_SCENE_KEY });
+    this.project = data.project;
+    this.bus = data.bus;
+    this.initialSave = data.save;
+  }
+
+  preload(): void {
+    for (const resourceId of this.project.resources) {
+      const resource = getResource(resourceId);
+      if (resource.category === 'spritesheet') {
+        const width = resource.dimensions?.frameWidth;
+        const height = resource.dimensions?.frameHeight;
+        if (!width || !height) {
+          throw new Error(`El spritesheet ${resourceId} no define frameWidth/frameHeight.`);
+        }
+        this.load.spritesheet(resourceId, resource.path, { frameWidth: width, frameHeight: height });
+      } else if (resource.category === 'tileset') {
+        this.load.image(resourceId, resource.path);
+      } else {
+        this.load.audio(resourceId, resource.path);
+      }
+    }
+
+    this.load.on('loaderror', (file: { key?: string }) => {
+      this.bus.emit('hud:message', {
+        speaker: null,
+        text: `No se pudo cargar el recurso "${file.key ?? 'desconocido'}".`,
+      });
+    });
+  }
+
+  create(): void {
+    const mapDef = findMap(this.project, this.initialSave?.mapId ?? this.project.startMapId)
+      ?? findMap(this.project, this.project.startMapId);
+    if (!mapDef) throw new Error('No se encontro el mapa inicial del proyecto.');
+    const tilesetDef = this.project.tilesets.find((tileset) => tileset.id === mapDef.tilesetId);
+    if (!tilesetDef) throw new Error(`No se encontro el tileset "${mapDef.tilesetId}".`);
+
+    this.mapDef = mapDef;
+    this.tileSize = tilesetDef.tileWidth;
+
+    this.createAnimations();
+    const layer = this.createTilemap(mapDef, tilesetDef);
+    const spawn = this.resolveStartState(mapDef);
+    this.facing = spawn.direction;
+    this.player = this.createPlayer(spawn.x, spawn.y, spawn.direction);
+    this.physics.add.collider(this.player, layer);
+    this.createNpcs(mapDef);
+    this.setupCamera(mapDef);
+    this.setupInput();
+    this.setupAudio();
+
+    this.ready = true;
+    this.bus.emit('game:ready', { mapName: mapDef.name });
+  }
+
+  update(): void {
+    if (!this.ready || !this.player || !this.heldKeys || !this.cursors) return;
+
+    const keys = this.heldKeys;
+    const cursors = this.cursors;
+
+    let direction: Direction | null = null;
+    if (keys.W.isDown || cursors.up.isDown) direction = 'up';
+    else if (keys.S.isDown || cursors.down.isDown) direction = 'down';
+    else if (keys.A.isDown || cursors.left.isDown) direction = 'left';
+    else if (keys.D.isDown || cursors.right.isDown) direction = 'right';
+
+    const body = this.player.body;
+    if (direction) {
+      const vector = DIRECTION_VECTORS[direction];
+      const speed = this.project.game.playerSpeed;
+      body.setVelocity(vector.x * speed, vector.y * speed);
+      this.facing = direction;
+      const animationKey = this.project.player.walkAnimations[direction];
+      if (!this.player.anims.isPlaying || this.player.anims.currentAnim?.key !== animationKey) {
+        this.player.play(animationKey, true);
+      }
+    } else {
+      body.setVelocity(0, 0);
+      if (this.player.anims.isPlaying) {
+        this.player.anims.stop();
+        this.player.setFrame(this.idleFrameFor(this.facing));
+      }
+    }
+
+    if (Phaser.Input.Keyboard.JustDown(keys.E) || Phaser.Input.Keyboard.JustDown(keys.SPACE)) {
+      this.interact();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // API publica para la aplicacion
+  // -------------------------------------------------------------------------
+
+  getSnapshot(): GameSnapshot | null {
+    if (!this.ready || !this.player || !this.mapDef) return null;
+    return {
+      mapId: this.mapDef.id,
+      player: {
+        x: this.player.x,
+        y: this.player.y,
+        direction: this.facing,
+      },
+      flags: { ...this.flags },
+    };
+  }
+
+  resetToSpawn(): void {
+    if (!this.ready || !this.player || !this.mapDef) return;
+    const spawnTile = this.mapDef.playerSpawn;
+    const position = tileToPixelCenter(spawnTile.tileX, spawnTile.tileY, this.tileSize);
+    this.player.setPosition(position.x, position.y);
+    this.player.body.reset(position.x, position.y);
+    this.facing = spawnTile.direction;
+    this.flags = createInitialFlags();
+    this.player.anims.stop();
+    this.player.setFrame(this.idleFrameFor(this.facing));
+    for (const npc of this.npcs) npc.lineIndex = 0;
+  }
+
+  playSaveSfx(): void {
+    this.playSfx(this.project.audio.sfxSaveResourceId);
+  }
+
+  // -------------------------------------------------------------------------
+  // Construccion de la escena
+  // -------------------------------------------------------------------------
+
+  private createAnimations(): void {
+    for (const animation of this.project.animations) {
+      if (this.anims.exists(animation.key)) continue;
+      const config: Phaser.Types.Animations.Animation = {
+        key: animation.key,
+        frames: this.anims.generateFrameNumbers(animation.resourceId, { frames: [...animation.frames] }),
+        frameRate: animation.frameRate,
+        repeat: animation.repeat,
+      };
+      this.anims.create(config);
+    }
+  }
+
+  private createTilemap(mapDef: ProjectMap, tilesetDef: TilesetDef): Phaser.Tilemaps.TilemapLayer {
+    const groundLayer = mapDef.layers[0];
+    if (!groundLayer) throw new Error('El mapa no tiene capa de terreno.');
+    const data = groundLayer.data.map((row) => [...row]);
+    const map = this.make.tilemap({
+      data,
+      tileWidth: tilesetDef.tileWidth,
+      tileHeight: tilesetDef.tileHeight,
+    });
+    const tileset = map.addTilesetImage(
+      tilesetDef.id,
+      tilesetDef.resourceId,
+      tilesetDef.tileWidth,
+      tilesetDef.tileHeight,
+      0,
+      0,
+    );
+    if (!tileset) throw new Error('No se pudo registrar el tileset en el tilemap.');
+    const layer = map.createLayer(0, tileset, 0, 0);
+    if (!(layer instanceof Phaser.Tilemaps.TilemapLayer)) {
+      throw new Error('No se pudo crear la capa del tilemap.');
+    }
+    layer.setCollision([...tilesetDef.collides]);
+    return layer;
+  }
+
+  private resolveStartState(mapDef: ProjectMap): { x: number; y: number; direction: Direction } {
+    const spawn = tileToPixelCenter(mapDef.playerSpawn.tileX, mapDef.playerSpawn.tileY, this.tileSize);
+    const fallback = { x: spawn.x, y: spawn.y, direction: mapDef.playerSpawn.direction };
+
+    const save = this.initialSave;
+    if (!save || save.mapId !== mapDef.id) return fallback;
+
+    const worldWidth = mapDef.width * this.tileSize;
+    const worldHeight = mapDef.height * this.tileSize;
+    if (save.player.x < 0 || save.player.y < 0 || save.player.x > worldWidth || save.player.y > worldHeight) {
+      return fallback;
+    }
+    this.flags = { ...save.flags };
+    return { x: save.player.x, y: save.player.y, direction: save.player.direction };
+  }
+
+  private createPlayer(
+    x: number,
+    y: number,
+    direction: Direction,
+  ): Phaser.Types.Physics.Arcade.SpriteWithDynamicBody {
+    const player = this.physics.add.sprite(
+      x,
+      y,
+      this.project.player.spriteResourceId,
+      this.idleFrameFor(direction),
+    );
+    player.setDepth(2);
+    player.body.setSize(BODY_WIDTH, BODY_HEIGHT, false);
+    player.body.setOffset(BODY_OFFSET_X, BODY_OFFSET_Y);
+    return player;
+  }
+
+  private createNpcs(mapDef: ProjectMap): void {
+    for (const npc of mapDef.npcs) {
+      const position = tileToPixelCenter(npc.tileX, npc.tileY, this.tileSize);
+      const sprite = this.physics.add.sprite(position.x, position.y, npc.spriteResourceId, npc.idleFrame);
+      sprite.setDepth(1);
+      sprite.setImmovable(true);
+      sprite.body.setSize(BODY_WIDTH, BODY_HEIGHT, false);
+      sprite.body.setOffset(BODY_OFFSET_X, BODY_OFFSET_Y);
+      if (this.player) this.physics.add.collider(this.player, sprite);
+      this.npcs.push({ def: npc, sprite, lineIndex: 0 });
+    }
+  }
+
+  private setupCamera(mapDef: ProjectMap): void {
+    const camera = this.cameras.main;
+    camera.setBackgroundColor('#0b1016');
+    camera.setBounds(0, 0, mapDef.width * this.tileSize, mapDef.height * this.tileSize);
+    camera.setZoom(this.project.game.zoom);
+    if (this.player) camera.startFollow(this.player, true, 0.15, 0.15);
+  }
+
+  private setupInput(): void {
+    const keyboard = this.input.keyboard;
+    if (!keyboard) return;
+    this.cursors = keyboard.createCursorKeys();
+    this.heldKeys = keyboard.addKeys('W,A,S,D,E,SPACE') as HeldKeys;
+  }
+
+  private setupAudio(): void {
+    const startMusic = (): void => {
+      if (this.music) return;
+      const resourceId = this.project.audio.musicResourceId;
+      if (!this.cache.audio.exists(resourceId)) return;
+      this.music = this.sound.add(resourceId, {
+        loop: true,
+        volume: this.project.audio.musicVolume,
+      });
+      this.music.play();
+    };
+
+    if (this.sound.locked) {
+      this.sound.once(Phaser.Sound.Events.UNLOCKED, startMusic);
+    } else {
+      startMusic();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Logica de interaccion
+  // -------------------------------------------------------------------------
+
+  private interact(): void {
+    if (!this.player || !this.mapDef) return;
+    const playerTile = pixelToTile(this.player.x, this.player.y, this.tileSize);
+    const target = facingTile(playerTile.x, playerTile.y, this.facing);
+
+    const npc = this.npcs.find((instance) => instance.def.tileX === target.x && instance.def.tileY === target.y);
+    if (npc) {
+      const lines = npc.def.lines;
+      const line = lines[npc.lineIndex % lines.length] ?? '';
+      npc.lineIndex++;
+      this.flags = { ...this.flags, talkedToNpc: true, interactions: this.flags.interactions + 1 };
+      this.playSfx(this.project.audio.sfxInteractResourceId);
+      this.bus.emit('hud:message', { speaker: npc.def.name, text: line });
+      return;
+    }
+
+    const sign = this.mapDef.signs.find((candidate) => candidate.tileX === target.x && candidate.tileY === target.y);
+    if (sign) {
+      this.flags = { ...this.flags, readSign: true, interactions: this.flags.interactions + 1 };
+      this.playSfx(this.project.audio.sfxInteractResourceId);
+      this.bus.emit('hud:message', { speaker: 'Cartel', text: sign.text });
+      return;
+    }
+
+    this.bus.emit('hud:message', { speaker: null, text: 'No hay nada que examinar aqui.' });
+  }
+
+  private playSfx(resourceId: string): void {
+    if (!this.cache.audio.exists(resourceId)) return;
+    this.sound.play(resourceId, { volume: 0.5 });
+  }
+
+  private idleFrameFor(direction: Direction): number {
+    const animationKey = this.project.player.walkAnimations[direction];
+    const animation: AnimationDef | undefined = this.project.animations.find((item) => item.key === animationKey);
+    return animation?.frames[0] ?? 0;
+  }
+}

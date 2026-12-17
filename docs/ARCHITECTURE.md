@@ -93,3 +93,33 @@ Mantenerlo fuera del núcleo inicial. Diseñar interfaces para sincronización f
 ## 10. Decisiones pendientes
 
 Registrar toda decisión importante en `DECISIONS.md`, incluyendo alternativas, consecuencias y fecha.
+
+## 11. Estructura implementada (Fase 1)
+
+```text
+src/
+├── main.ts                 punto de entrada: monta la app
+├── app/
+│   ├── StudioApp.ts        shell DOM, botones y diálogos; no conoce Phaser
+│   └── styles.css
+├── engine/
+│   ├── events.ts           StudioBus: eventos tipados motor -> UI
+│   ├── rpgGame.ts          fábrica de Phaser.Game y handle público
+│   └── scenes/RpgScene.ts  adaptador: tilemap, jugador, NPCs, cámara, audio, interacción
+├── projects/
+│   ├── model.ts            modelo versionado (formato v1, independiente de Phaser)
+│   ├── validate.ts         validación estricta de datos no confiables
+│   └── sampleProject.ts    proyecto "starter-pradera" (mapa ASCII 20x15)
+├── assets/library.ts       manifiesto de biblioteca (IDs, metadatos, licencia MIT)
+├── storage/
+│   ├── saveCodec.ts        serialización/validación/migración pura del guardado
+│   └── saveStore.ts        almacén sobre Storage inyectable (localStorage en navegador)
+└── shared/
+    ├── grid.ts             direcciones, tiles y conversiones de coordenadas
+    └── emitter.ts          emisor de eventos tipado
+tools/assets/generate-assets.mjs  generador determinista de PNG/WAV originales
+tests/unit/                       pruebas Vitest de dominio, guardado y recursos
+public/assets/                    recursos generados (MIT)
+```
+
+Reglas respetadas en Fase 1: la UI no importa Phaser; el dominio (`projects`, `storage`, `shared`, `assets`) no depende del DOM ni de Phaser; la escena consume datos de proyecto y referencias de recursos por ID.

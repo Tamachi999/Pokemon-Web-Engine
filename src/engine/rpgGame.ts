@@ -1,0 +1,60 @@
+// Fabrica del juego Phaser. Unica frontera entre la aplicacion y el motor.
+
+import Phaser from 'phaser';
+import type { Project } from '../projects/model';
+import type { GameSave, GameSnapshot } from '../storage/saveCodec';
+import type { StudioBus } from './events';
+import { RPG_SCENE_KEY, RpgScene } from './scenes/RpgScene';
+
+export interface RpgGameOptions {
+  readonly container: HTMLElement;
+  readonly project: Project;
+  readonly save: GameSave | null;
+  readonly bus: StudioBus;
+}
+
+export interface RpgGameHandle {
+  getSnapshot(): GameSnapshot | null;
+  resetToSpawn(): void;
+  playSaveSfx(): void;
+  destroy(): void;
+}
+
+export function createRpgGame(options: RpgGameOptions): RpgGameHandle {
+  const config: Phaser.Types.Core.GameConfig = {
+    type: Phaser.AUTO,
+    parent: options.container,
+    width: options.project.game.viewportWidth,
+    height: options.project.game.viewportHeight,
+    backgroundColor: '#0b1016',
+    pixelArt: true,
+    roundPixels: true,
+    scale: {
+      mode: Phaser.Scale.FIT,
+      autoCenter: Phaser.Scale.CENTER_BOTH,
+    },
+    physics: {
+      default: 'arcade',
+      arcade: {
+        gravity: { x: 0, y: 0 },
+        debug: false,
+      },
+    },
+    // Phaser instancia/registra la escena a partir de la instancia creada con sus datos.
+    scene: [new RpgScene({ project: options.project, bus: options.bus, save: options.save })],
+  };
+
+  const game = new Phaser.Game(config);
+
+  const getScene = (): RpgScene | null => {
+    const scene = game.scene.getScene(RPG_SCENE_KEY);
+    return scene instanceof RpgScene ? scene : null;
+  };
+
+  return {
+    getSnapshot: () => getScene()?.getSnapshot() ?? null,
+    resetToSpawn: () => getScene()?.resetToSpawn(),
+    playSaveSfx: () => getScene()?.playSaveSfx(),
+    destroy: () => game.destroy(true),
+  };
+}

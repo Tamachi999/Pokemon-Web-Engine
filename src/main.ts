@@ -1,4 +1,7 @@
-const app = document.querySelector<HTMLDivElement>('#app');
-if (app) {
-  app.textContent = 'Pokémon RPG Studio — esqueleto inicial (Fase 0).';
+import './app/styles.css';
+import { StudioApp } from './app/StudioApp';
+
+const root = document.querySelector<HTMLDivElement>('#app');
+if (root) {
+  new StudioApp(root).start();
 }

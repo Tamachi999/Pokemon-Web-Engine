@@ -1,11 +1,12 @@
 # DEVELOPMENT_LOG.md — Registro de desarrollo
 
-## Estado inicial
+## Estado actual
 - Proyecto: Pokémon RPG Studio.
 - Versión de especificación: 1.0.
-- Fase actual: Fase 1 — Núcleo funcional.
-- Estado: EN PROGRESO.
-- Implementación: Fase 0 completada.
+- Fase actual: Fase 1 — Núcleo funcional (implementada; verificación visual en navegador pendiente).
+- Fase 0: COMPLETADA (2026-12-16).
+- Fase 1: IMPLEMENTADA (2026-12-16), aceptación a falta de prueba manual en navegador real.
+- Próxima fase sin iniciar: Fase 2 — Biblioteca.
 
 ## Decisiones confirmadas
 - Editor completamente web.
@@ -15,6 +16,7 @@
 - TypeScript 6.0.3, Vite 8.4.4 y Vitest 5.1.2 (D-004).
 - Arquitectura modular y offline-first.
 - Multijugador para una fase posterior.
+- Persistencia Fase 1 en localStorage versionado (D-007); recursos originales generados (D-009); estructura de módulos (D-010); controles y límites del prototipo (D-012).
 
 ## Sesión 0 — Preparación documental
 - Se creó la documentación inicial del proyecto.
@@ -27,19 +29,51 @@
 - `typescript@7.0.2` no ejecuta en Termux (falta binario `@typescript/typescript-android-arm64`); se fijó `typescript@6.0.3`.
 - Se inspeccionaron los tipos de Phaser 4.3.0 y la guía de migración 3→4; las APIs necesarias para la Fase 1 existen y no se usan pipelines personalizados.
 - Archivos creados: `package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `index.html`, `.gitignore`, `LICENSE`, `src/main.ts` (esqueleto inicial).
-- Documentación actualizada: `docs/DECISIONS.md` (D-003, D-004, D-007 a D-011), `docs/TESTING.md`, `docs/ROADMAP.md`.
-- Pruebas ejecutadas: `npm run build` → correcto (TS 6.0.3 sin errores, Vite 8.4.4 genera `dist/`).
-- Sin pruebas unitarias todavía (no hay lógica de dominio en Fase 0).
+- Documentación actualizada: `docs/DECISIONS.md`, `docs/TESTING.md`, `docs/ROADMAP.md`.
+- Pruebas ejecutadas: `npm run build` → correcto.
+- Commit: `Fase 0: repositorio, stack fijado (Phaser 4.3.0, TS 6.0.3, Vite 8.4.4) y documentacion`.
 
-## Riesgos y tareas pendientes
-- Verificar comportamiento de Phaser 4.3.0 en navegador real (no hay navegador automatizable en Termux).
-- Confirmar el stack de interfaz (HTML/CSS plano en Fase 1).
-- Probar persistencia y cuotas de IndexedDB (fase de biblioteca).
-- Definir formato de proyecto persistido y migraciones (base inicial en Fase 1: v1).
-- Seleccionar recursos iniciales con licencias adecuadas (Fase 1: generador propio, D-009).
-- Comprobar rendimiento en dispositivos modestos.
-- Revisar el nombre del producto antes de distribuir (D-011).
-- E2E con Playwright pendiente por limitaciones del entorno (D-008).
+## Sesión 2 — Fase 1: núcleo funcional (2026-12-16)
+### Qué se hizo
+- Generador determinista de recursos originales `tools/assets/generate-assets.mjs` (PNG con codificador propio y WAV PCM 16 bits mono 22050 Hz):
+  - `tileset-overworld.png` (64x32, 8 tiles 16x16), `spritesheet-hero.png` y `spritesheet-villager.png` (48x64, 4 direcciones x 3 fotogramas), `audio-town-theme.wav` (8 s en bucle), `audio-interact.wav`, `audio-save.wav`.
+- Manifiesto de biblioteca `src/assets/library.ts` con id, categoría, etiquetas, formato, dimensiones/duración, ruta, licencia MIT, atribución y versión.
+- Modelo de proyecto v1 `src/projects/model.ts`, validador estricto `src/projects/validate.ts` y proyecto de ejemplo `src/projects/sampleProject.ts` (mapa ASCII 20x15, NPC Guía Bruno en (11,6), cartel en (14,4), spawn en (11,11)).
+- Utilidades puras `src/shared/grid.ts` y `src/shared/emitter.ts`.
+- Guardado `src/storage/saveCodec.ts` (serialización, validación, versión 1, `migrateSave`) y `src/storage/saveStore.ts` (almacén inyectable, `localStorage` en navegador, tolerante a cuota/errores).
+- Motor: `src/engine/scenes/RpgScene.ts` (tilemap Phaser desde datos, colisiones, jugador Arcade con cuerpo en pies 10x8, 4 direcciones con WASD/flechas, animaciones, cámara con zoom 3 y seguimiento, NPC inmóvil, interacción E/Espacio, música en bucle al desbloquear audio, SFX, snapshot/reinicio) y `src/engine/rpgGame.ts` (fábrica Phaser + handle).
+- App: `src/app/StudioApp.ts` + `src/app/styles.css` (shell oscuro, panel de diálogo, toast, botones Guardar/Reiniciar); `src/main.ts` y `index.html`.
+- Pruebas: `tests/unit/grid.test.ts`, `emitter.test.ts`, `project.test.ts`, `save.test.ts`, `assets.test.ts`.
+
+### Archivos principales creados/modificados
+- `tools/assets/generate-assets.mjs`
+- `public/assets/*` (6 archivos generados)
+- `src/assets/library.ts`, `src/projects/{model,validate,sampleProject}.ts`, `src/shared/{grid,emitter}.ts`
+- `src/storage/{saveCodec,saveStore}.ts`
+- `src/engine/{events,rpgGame}.ts`, `src/engine/scenes/RpgScene.ts`
+- `src/app/{StudioApp.ts,styles.css}`, `src/main.ts`, `index.html`
+- `tests/unit/*.test.ts`
+- `package.json` (+`@types/node@26.6.12`, script `assets:generate`), `tsconfig.json` (+types node), `vite.config.ts`, `vitest.config.ts`, `LICENSE`, `.gitignore`
+- `docs/{DECISIONS,ARCHITECTURE,ROADMAP,TESTING,DEVELOPMENT_LOG}.md`, `README.md`
+
+### Pruebas y resultados
+- `npm run typecheck` → sin errores.
+- `npm test` → 5 archivos, 49 pruebas, todas en verde (grid, emitter, modelo/validador, guardado/almacén, manifiesto/archivos PNG-WAV).
+- `npm run build` → correcto (TS 6.0.3 + Vite 8.4.4). Bundle JS 1.574,65 kB (421,02 kB gzip), CSS 3,84 kB, recursos copiados a `dist/assets/`.
+- `vite preview` + curl → index 200, bundle 200, los 6 recursos 200 con `image/png`/`audio/wav`.
+- `npm run assets:generate` → regenera los 6 recursos y los tests de firma/dimensiones/duración pasan.
+
+### Verificación pendiente (limitación del entorno)
+- No hay Chromium/Firefox/Playwright disponibles en este Termux, por lo que **no se ha ejecutado el juego en un navegador real**. Queda pendiente comprobar manualmente con `npm run dev` (o `npm run preview`): render del tilemap, movimiento, colisiones, cámara, diálogo del NPC/cartel, audio tras la primera pulsación y guardado/recarga de partida.
+- Para ejecutarlo desde el teléfono u otro dispositivo de la red: `npm run dev -- --host 0.0.0.0` y abrir `http://IP_DEL_TELEFONO:5173`.
+
+### Riesgos y tareas pendientes
+- Verificación visual/interactiva en navegador (arriba).
+- El Service Worker/offline real no está implementado todavía (D-005).
+- IndexedDB/OPFS pendientes para proyectos y biblioteca (Fase 2).
+- La validación de guardado no comprueba que la posición guardada no esté dentro de un tile sólido (se confía en cambios posteriores del mapa; considerar comprobación al cambiar de mapa).
+- El nombre del producto sigue pendiente de revisión de marca (D-011).
+- E2E Playwright pendiente por limitaciones del entorno (D-008).
 
 ## Próxima tarea concreta
-Ejecutar la Fase 1 según `docs/ROADMAP.md`: aplicación web base, Phaser integrado, mapa de tiles, personaje animado, movimiento en cuatro direcciones, colisiones, cámara, NPC interactivo, audio y guardado local básico.
+Tras confirmar manualmente la Fase 1 en navegador, iniciar la **Fase 2 — Biblioteca**: manifiesto consultable, categorías, etiquetas, búsqueda, filtros, miniaturas, carga bajo demanda e importación básica con metadatos/licencias.

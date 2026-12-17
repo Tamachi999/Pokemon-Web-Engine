@@ -17,19 +17,20 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 **Estado:** COMPLETADO (2026-12-16). Evidencia: `npm run build` compila con TypeScript 6.0.3 + Vite 8.4.4; decisiones D-003, D-004, D-007 a D-011 registradas; riesgos en `DEVELOPMENT_LOG.md`.
 
 ## Fase 1 — Núcleo funcional
-- [ ] Aplicación web base.
-- [ ] Integrar Phaser.
-- [ ] Crear escena RPG.
-- [ ] Cargar mapa de prueba basado en tiles.
-- [ ] Mostrar personaje animado.
-- [ ] Movimiento en cuatro direcciones.
-- [ ] Colisiones.
-- [ ] Cámara.
-- [ ] NPC interactivo.
-- [ ] Audio de prueba.
-- [ ] Guardado local básico.
+- [x] Aplicación web base. (`src/app/StudioApp.ts`, `index.html`)
+- [x] Integrar Phaser. (`phaser@4.3.0`, `src/engine/rpgGame.ts`)
+- [x] Crear escena RPG. (`src/engine/scenes/RpgScene.ts`)
+- [x] Cargar mapa de prueba basado en tiles. (mapa ASCII 20x15 -> tilemap Phaser)
+- [x] Mostrar personaje animado. (spritesheet 4 direcciones x 3 fotogramas; animaciones en el proyecto)
+- [x] Movimiento en cuatro direcciones. (WASD/flechas, eje único)
+- [x] Colisiones. (`layer.setCollision` + collider Arcade; NPC inmóvil)
+- [x] Cámara. (`setBounds`, `setZoom(3)`, `startFollow`)
+- [x] NPC interactivo. (Guía Bruno, `E`/`Espacio`, líneas rotativas)
+- [x] Audio de prueba. (música en bucle + SFX de interacción y guardado, WAV originales)
+- [x] Guardado local básico. (`localStorage` versionado, validado y con reinicio)
 
-**Aceptación:** prototipo jugable; se puede mover el personaje, colisionar, interactuar, oír audio, guardar y recuperar el estado básico.
+**Aceptación:** prototipo jugable; se puede mover el personaje, colisionar, interactuar, oír audio, guardar y recuperar el estado básico.  
+**Estado:** IMPLEMENTADO (2026-12-16). Evidencia: `npm run build` correcto, 49 pruebas Vitest en verde, `vite preview` sirve index, bundle y los 6 recursos. **Verificación pendiente:** no hay navegador automatizable en Termux, así que la prueba visual/interactiva en navegador real queda pendiente de confirmación manual antes de dar la fase por verificada.
 
 ## Fase 2 — Biblioteca
 - [ ] Manifiesto de recursos.
