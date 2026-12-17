@@ -8,7 +8,7 @@ Entorno web de desarrollo de videojuegos RPG 2D, basado en Phaser 4 y orientado 
 - **Fase 1 — Núcleo funcional:** implementada (prototipo jugable). Pendiente de confirmación visual en navegador real; ver `docs/DEVELOPMENT_LOG.md`.
 - **Fase 2 — Biblioteca:** implementada (búsqueda, filtros, miniaturas, carga bajo demanda, importación de PNG y audio con metadatos, uso de recursos en el proyecto). Pendiente de comprobación manual en el móvil; ver `docs/TESTING.md`.
 - **Fase 3 — Editor de mapas:** implementada (cuadrícula y zoom, capas, pintar/borrar, selección y copiar/pegar, colisiones, NPC/carteles/inicio, conexiones entre mapas, guardado en IndexedDB y vista previa con Phaser). Pendiente de comprobación manual en el móvil; ver `docs/TESTING.md`.
-- **Fase 4 — Editores gráficos y audio (planificación):** incluirá el rediseño de interfaz tipo Unity (paneles acoplados en escritorio y cajones en móvil) según D-016.
+- **Fase 4 — Editores gráficos y audio:** en progreso. Espacio de trabajo tipo Unity base implementado (paneles Jerarquía, Viewport, Inspector y Recursos/Consola en escritorio; cajones en móvil); faltan los editores de pixel art, sprites, animaciones, tilesets y audio.
 
 Incluye: aplicación web oscura, Phaser 4.3.0 integrado, mapa de tiles 20x15, personaje animado en cuatro direcciones, movimiento con WASD/flechas, colisiones, cámara con seguimiento, NPC interactivo (Guía Bruno), cartel, música en bucle, efectos de sonido y guardado local versionado.
 
@@ -48,6 +48,7 @@ npm run dev -- --host 0.0.0.0
 En ambos casos:
 - **Guardar**: conserva posición, dirección y progreso en el navegador (`localStorage`).
 - **Reiniciar**: borra el guardado y devuelve al punto de inicio.
+- **Espacio de trabajo (Fase 4):** en pantallas anchas se muestran paneles acoplados tipo Unity: **Jerarquía** (mapas; toca uno para abrirlo en el editor), **Viewport** (Jugar / Mapa / Biblioteca), **Inspector** (contexto del mapa, estado del juego o ajustes de biblioteca) y **Recursos y consola** (recursos del proyecto disponibles/faltantes y registro de mensajes). En móvil se abren como cajones con los botones Jerarquía / Inspector / Consola.
 - Pestaña **Mapa**: editor visual de mapas (herramientas Pincel, Borrar, Seleccionar, Pegar, NPC, Cartel, Inicio, Colisiones y Mover vista). Mientras está abierta, el personaje no responde al teclado ni al táctil.
 - Pestaña **Biblioteca**: busca, filtra, marca favoritos, previsualiza, importa recursos y aplica música/sprite/tileset al proyecto. Mientras está abierta, el personaje no responde al teclado.
 

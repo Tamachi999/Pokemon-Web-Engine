@@ -98,6 +98,21 @@ interface EntityFormState {
   readonly tileY: number;
 }
 
+export interface MapEditorContext {
+  readonly mapId: string;
+  readonly mapName: string;
+  readonly width: number;
+  readonly height: number;
+  readonly layers: number;
+  readonly activeLayerName: string;
+  readonly npcs: number;
+  readonly signs: number;
+  readonly connections: number;
+  readonly dirty: boolean;
+  readonly valid: boolean;
+  readonly error: string | null;
+}
+
 export interface MapEditorViewOptions {
   /** Proyecto guardado (sin ajustes de biblioteca). */
   readonly getBaseProject: () => Project;
@@ -109,6 +124,8 @@ export interface MapEditorViewOptions {
     project: Project,
     previewMapId: string | null,
   ) => Promise<{ readonly ok: boolean; readonly message: string }>;
+  /** Avisa de cambios en el borrador, el mapa activo o el estado de guardado. */
+  readonly onStateChange?: () => void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -257,6 +274,33 @@ export class MapEditorView {
 
   hasUnsavedChanges(): boolean {
     return this.dirty;
+  }
+
+  /** Contexto del borrador para el Inspector del espacio de trabajo. */
+  getContext(): MapEditorContext | null {
+    const map = this.currentMap();
+    if (!map) return null;
+    const errors = this.validateProjectForDraft(this.draft);
+    const activeLayer = this.currentLayer(map);
+    return {
+      mapId: map.id,
+      mapName: map.name,
+      width: map.width,
+      height: map.height,
+      layers: map.layers.length,
+      activeLayerName: activeLayer?.name ?? '—',
+      npcs: map.npcs.length,
+      signs: map.signs.length,
+      connections: map.connections.length,
+      dirty: this.dirty,
+      valid: errors.length === 0,
+      error: errors[0] ?? null,
+    };
+  }
+
+  /** Selecciona un mapa del borrador (desde la Jerarquía). */
+  selectMapById(mapId: string): void {
+    this.selectMap(mapId, true);
   }
 
   /** Aviso permanente (p. ej. si IndexedDB no está disponible y no se puede guardar de forma persistente). */
@@ -797,6 +841,11 @@ export class MapEditorView {
     this.renderConnections();
     this.renderSelectionControls();
     this.drawCanvas();
+    this.notifyStateChange();
+  }
+
+  private notifyStateChange(): void {
+    this.options.onStateChange?.();
   }
 
   private renderHeaderState(): void {
@@ -1477,6 +1526,7 @@ export class MapEditorView {
     this.renderHeaderState();
     this.renderValidation();
     this.drawCanvas();
+    this.notifyStateChange();
   }
 
   private pasteAt(x: number, y: number): void {

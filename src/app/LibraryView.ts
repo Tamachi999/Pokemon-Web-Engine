@@ -70,6 +70,8 @@ export interface LibraryViewOptions {
   /** Proyecto de ejemplo sin ajustes. */
   readonly getBaseProject: () => Project;
   readonly applyOverrides: (overrides: ProjectOverrides) => Promise<{ ok: boolean; message: string }>;
+  /** Aviso tras importar o eliminar un recurso (p. ej. para refrescar paneles del shell). */
+  readonly onLibraryChange?: (message: string) => void;
 }
 
 type Child = Node | string | null | undefined | false;
@@ -749,6 +751,7 @@ export class LibraryView {
     this.setMode('list');
     this.renderList();
     this.setStatusElement(this.listStatusEl, `Recurso «${item.name}» eliminado de la biblioteca.`, 'ok');
+    this.options.onLibraryChange?.(`Recurso «${item.name}» eliminado de la biblioteca.`);
     this.scrollToTop();
   }
 
@@ -1059,6 +1062,7 @@ export class LibraryView {
       text: `«${outcome.item.name}» se añadió a la biblioteca.`,
       tone: 'ok',
     });
+    this.options.onLibraryChange?.(`Recurso «${outcome.item.name}» importado a la biblioteca.`);
     this.scrollToTop();
   }
 

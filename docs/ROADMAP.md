@@ -58,10 +58,10 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 - [x] Vista previa con Phaser. ("Probar mapa" guarda y abre la pestaña Jugar en el mapa seleccionado; el proyecto guardado se aplica también al jugador normal)
 
 **Aceptación:** mapa creado visualmente se conserva y se ejecuta correctamente.  
-**Estado:** IMPLEMENTADO (2026-12-16). Evidencia: `npm run typecheck` sin errores; `npm test` 12 archivos / 139 pruebas en verde (nuevas pruebas de operaciones puras del editor, validación de conexiones, colisiones multicapa, migración v1→v2, `MemoryProjectStore` y salida por bordes); `npm run build` correcto; servidor Vite de desarrollo sirve la aplicación (200). **Verificación pendiente:** comprobar manualmente en el móvil el flujo completo (crear/pintar/borrar/capas/zoom, selección y pegado, colisiones, NPC/carteles/inicio, conexiones, guardar, recargar y probar en Jugar) porque Termux no tiene navegador automatizable; lista en `docs/TESTING.md`.
+**Estado:** IMPLEMENTADO Y ACEPTADO (2026-12-16). Evidencia: `npm run typecheck` sin errores; `npm test` 12 archivos / 139 pruebas en verde (nuevas pruebas de operaciones puras del editor, validación de conexiones, colisiones multicapa, migración v1→v2, `MemoryProjectStore` y salida por bordes); `npm run build` correcto; servidor Vite de desarrollo sirve la aplicación (200). El usuario dio el visto bueno («muy bien») y autorizó avanzar a la Fase 4; la lista de comprobación manual sigue en `docs/TESTING.md` por si hace falta repetirla.
 
 ## Fase 4 — Editores gráficos y audio
-- [ ] Rediseño de interfaz tipo Unity (D-016): paneles Jerarquía/Viewport/Inspector/Recursos-Console en escritorio y cajones en móvil.
+- [x] Rediseño de interfaz tipo Unity (D-016): paneles Jerarquía/Viewport/Inspector/Recursos-Console en escritorio y cajones en móvil. (`StudioApp.ts`, `styles.css`; Jerarquía navega mapas, Inspector muestra contexto/estado y Recursos/Consola lista recursos del proyecto y registro de mensajes; `MapEditorView` expone contexto y `selectMapById`, `LibraryView` avisa de importados/eliminados)
 - [ ] Editor de pixel art.
 - [ ] Editor de sprites.
 - [ ] Editor de animaciones.
@@ -70,7 +70,8 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 - [ ] Importación/exportación.
 - [ ] Deshacer/rehacer donde corresponda.
 
-**Aceptación:** crear o modificar un recurso, guardarlo en la biblioteca y usarlo en el juego.
+**Aceptación:** crear o modificar un recurso, guardarlo en la biblioteca y usarlo en el juego.  
+**Estado:** EN PROGRESO (2026-12-16). Completado el espacio de trabajo tipo Unity base (D-016); evidencia: `npm run typecheck` sin errores, `npm test` 12 archivos / 139 pruebas en verde, `npm run build` correcto y servidor Vite (200). **Verificación manual pendiente** del nuevo layout (escritorio ≥1024 px y cajones en móvil) y del resto de editores de la fase.
 
 ## Fase 5 — Sistemas RPG
 - [ ] Modelo de criaturas.

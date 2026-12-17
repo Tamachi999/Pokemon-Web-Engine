@@ -169,5 +169,15 @@
 - **Documentación actualizada:** `docs/DECISIONS.md` (D-016), `docs/ROADMAP.md` (nueva tarea en Fase 4), `docs/ARCHITECTURE.md` (sección 16) y este registro.
 - **Código:** sin cambios; la Fase 3 sigue tal cual y pendiente de verificación manual en móvil.
 
+## Sesión 11 — Fase 4: espacio de trabajo tipo Unity (2026-12-16)
+- Motivo: el usuario dio el visto bueno a la Fase 3 («muy bien») y pidió avanzar («dale») con el rediseño de interfaz tipo Unity al inicio de la Fase 4 (D-016). Se registra la aceptación del usuario sobre la Fase 3 y se inicia la Fase 4.
+- **Shell (`src/app/StudioApp.ts`):** `APP_TEMPLATE` reorganizado en topbar + `.workspace` con paneles **Jerarquía** (árbol de mapas; al tocar uno se abre en el editor mediante `MapEditorView.selectMapById`), **Viewport** (Jugar/Mapa/Biblioteca), **Inspector** (contexto del mapa activo, estado del juego o ajustes de biblioteca) y **Recursos y consola** (recursos del proyecto con estado OK/Falta y registro de mensajes con hora/tono). En móvil (<1024 px) barra de botones Jerarquía/Inspector/Consola y cajones fijos con fondo atenuado; cierre con ✕, fondo, Escape, cambio de vista o al agrandar a escritorio. Registro conectado a toasts, mensajes, guardado de proyecto, ajustes de biblioteca, importación/eliminación de recursos y partida.
+- **Editor (`src/app/MapEditorView.ts`):** nueva opción `onStateChange`, método público `getContext()` (resumen del mapa/capa/entidades/validación) y `selectMapById()`. Sin cambios en las operaciones puras.
+- **Biblioteca (`src/app/LibraryView.ts`):** opción `onLibraryChange` opcional para avisar de importaciones y eliminaciones.
+- **Estilos (`src/app/styles.css`):** sección «Fase 4 — Espacio de trabajo tipo Unity»: grid de 3 columnas + consola inferior en escritorio ≥1024 px, cajones desplegables y botones en móvil, estilos de árbol, inspector, pestañas de consola, log y recursos.
+- **Documentación:** `docs/ROADMAP.md` (Fase 3 aceptada; Fase 4 EN PROGRESO con el primer ítem completado), `docs/ARCHITECTURE.md` (sección 16 actualizada a base implementada), `docs/TESTING.md` (lista de verificación manual del espacio de trabajo), `README.md`.
+- **Pruebas:** `npm run typecheck` sin errores; `npm test` 12 archivos / 139 pruebas en verde; `npm run build` correcto; servidor Vite de desarrollo responde 200.
+- **Verificación manual pendiente:** comprobar en móvil y en pantalla ancha los cajones, paneles, navegación desde Jerarquía y actualización del Inspector/Consola (lista en `docs/TESTING.md`).
+
 ## Próxima tarea concreta
-Confirmar manualmente la Fase 3 en el móvil siguiendo la lista de `docs/TESTING.md` (editor de mapas, guardado/recarga y vista previa con Phaser); tras verificar la aceptación ("un mapa creado visualmente se conserva y se ejecuta correctamente"), iniciar la Fase 4 con el rediseño de interfaz tipo Unity (D-016).
+Verificar manualmente el espacio de trabajo de la Fase 4 con la lista de `docs/TESTING.md` y, después, continuar la Fase 4 con el **editor de pixel art** como siguiente tarea concreta (crear/modificar un recurso gráfico, guardarlo en la biblioteca y usarlo en el juego).

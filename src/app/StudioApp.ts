@@ -3,6 +3,7 @@
 
 import type { StudioEvents } from '../engine/events';
 import { createRpgGame, type EngineResourceSource, type RpgGameHandle } from '../engine/rpgGame';
+import { categoryLabel } from '../library/catalog';
 import { FavoritesStore } from '../library/favorites';
 import { IndexedDbLibraryStore, isIndexedDbAvailable } from '../library/indexedDbStore';
 import { LibraryService } from '../library/libraryService';
@@ -10,11 +11,15 @@ import { MemoryLibraryStore, type LibraryStore } from '../library/stores';
 import type { Project } from '../projects/model';
 import {
   EMPTY_OVERRIDES,
+  SLOT_LABELS,
   applyProjectOverrides,
   isEmptyOverrides,
+  overriddenSlots,
+  slotResourceId,
   type ProjectOverrides,
 } from '../projects/overrides';
 import { MemoryProjectStore, type ProjectStore } from '../projects/projectStore';
+import { collectProjectResourceIds } from '../projects/resources';
 import { createSampleProject } from '../projects/sampleProject';
 import { validateProject, type KnownProjectResource } from '../projects/validate';
 import { Emitter } from '../shared/emitter';
@@ -26,14 +31,52 @@ import { LibraryView } from './LibraryView';
 import { MapEditorView } from './MapEditorView';
 
 type StudioView = 'game' | 'map' | 'library';
+type DrawerPanel = 'hierarchy' | 'inspector' | 'console';
+type ConsoleTab = 'resources' | 'log';
+type LogTone = 'info' | 'ok' | 'error';
+
+interface LogEntry {
+  readonly time: string;
+  readonly text: string;
+  readonly tone: LogTone;
+}
+
+type Child = Node | string | null | undefined | false;
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  options: { class?: string; text?: string; attrs?: Record<string, string> } = {},
+  ...children: Child[]
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (options.class) node.className = options.class;
+  if (options.text !== undefined) node.textContent = options.text;
+  if (options.attrs) {
+    for (const [name, value] of Object.entries(options.attrs)) node.setAttribute(name, value);
+  }
+  for (const child of children) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child);
+  }
+  return node;
+}
+
+function isDrawerPanel(value: string | undefined): value is DrawerPanel {
+  return value === 'hierarchy' || value === 'inspector' || value === 'console';
+}
+
+function logTime(date: Date): string {
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
 
 const APP_TEMPLATE = `
-  <div class="studio">
+  <div class="studio" data-drawer="">
     <header class="topbar">
       <div class="brand">
         <span class="brand-dot" aria-hidden="true"></span>
         <span class="brand-name">Pokémon RPG Studio</span>
-        <span class="badge">Fase 3 · Editor de mapas</span>
+        <span class="badge">Fase 4 · Espacio de trabajo</span>
       </div>
       <nav class="view-tabs" role="tablist" aria-label="Secciones del estudio">
         <button type="button" class="tab is-active" data-view="game" role="tab" aria-selected="true">Jugar</button>
@@ -45,41 +88,70 @@ const APP_TEMPLATE = `
         <button type="button" class="btn" data-action="reset">Reiniciar</button>
       </div>
     </header>
-    <main class="content">
-      <section class="stage game-view" data-role="game-view" aria-label="Juego">
-        <div class="game-frame">
-          <div class="game-container" data-role="game"></div>
-          <div class="dialogue" data-role="dialogue" hidden>
-            <span class="dialogue-speaker" data-role="speaker"></span>
-            <p class="dialogue-text" data-role="dialogue-text"></p>
-            <button type="button" class="dialogue-continue" data-role="dialogue-continue" hidden>
-              Continuar ▸
+    <nav class="workspace-mobile-bar" aria-label="Paneles del espacio de trabajo">
+      <button type="button" class="panel-toggle" data-panel-toggle="hierarchy" aria-expanded="false">Jerarquía</button>
+      <button type="button" class="panel-toggle" data-panel-toggle="inspector" aria-expanded="false">Inspector</button>
+      <button type="button" class="panel-toggle" data-panel-toggle="console" aria-expanded="false">Consola</button>
+    </nav>
+    <div class="workspace">
+      <aside class="panel panel-hierarchy" data-panel="hierarchy" aria-label="Jerarquía">
+        <header class="panel-head">
+          <span class="panel-title">Jerarquía</span>
+          <button type="button" class="panel-close" data-panel-close aria-label="Cerrar Jerarquía">✕</button>
+        </header>
+        <div class="panel-body" data-role="hierarchy-panel"></div>
+      </aside>
+      <main class="viewport">
+        <section class="stage game-view" data-role="game-view" aria-label="Juego">
+          <div class="game-frame">
+            <div class="game-container" data-role="game"></div>
+            <div class="dialogue" data-role="dialogue" hidden>
+              <span class="dialogue-speaker" data-role="speaker"></span>
+              <p class="dialogue-text" data-role="dialogue-text"></p>
+              <button type="button" class="dialogue-continue" data-role="dialogue-continue" hidden>
+                Continuar ▸
+              </button>
+            </div>
+            <div class="toast" data-role="toast" role="status" aria-live="polite" hidden></div>
+          </div>
+          <section class="touch-controls" data-role="touch-controls" aria-label="Controles táctiles">
+            <div class="dpad" role="group" aria-label="Movimiento">
+              <button type="button" class="pad pad-up" data-dir="up" aria-label="Arriba">▲</button>
+              <button type="button" class="pad pad-left" data-dir="left" aria-label="Izquierda">◀</button>
+              <button type="button" class="pad pad-right" data-dir="right" aria-label="Derecha">▶</button>
+              <button type="button" class="pad pad-down" data-dir="down" aria-label="Abajo">▼</button>
+            </div>
+            <button type="button" class="btn-interact" data-action="interact" aria-label="Interactuar">
+              <span class="btn-interact-key">E</span>
+              <small>Interactuar</small>
             </button>
-          </div>
-          <div class="toast" data-role="toast" role="status" aria-live="polite" hidden></div>
-        </div>
-        <section class="touch-controls" data-role="touch-controls" aria-label="Controles táctiles">
-          <div class="dpad" role="group" aria-label="Movimiento">
-            <button type="button" class="pad pad-up" data-dir="up" aria-label="Arriba">▲</button>
-            <button type="button" class="pad pad-left" data-dir="left" aria-label="Izquierda">◀</button>
-            <button type="button" class="pad pad-right" data-dir="right" aria-label="Derecha">▶</button>
-            <button type="button" class="pad pad-down" data-dir="down" aria-label="Abajo">▼</button>
-          </div>
-          <button type="button" class="btn-interact" data-action="interact" aria-label="Interactuar">
-            <span class="btn-interact-key">E</span>
-            <small>Interactuar</small>
-          </button>
+          </section>
+          <p class="help">
+            Toca la cruceta para moverte y <strong>Interactuar</strong> para hablar o examinar ·
+            Con teclado: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> y <kbd>E</kbd>/<kbd>Espacio</kbd> ·
+            El guardado se conserva en este navegador · Abre <strong>Mapa</strong> para editar el mundo y
+            <strong>Biblioteca</strong> para explorar e importar recursos
+          </p>
         </section>
-        <p class="help">
-          Toca la cruceta para moverte y <strong>Interactuar</strong> para hablar o examinar ·
-          Con teclado: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> y <kbd>E</kbd>/<kbd>Espacio</kbd> ·
-          El guardado se conserva en este navegador · Abre <strong>Mapa</strong> para editar el mundo y
-          <strong>Biblioteca</strong> para explorar e importar recursos
-        </p>
+        <section class="library-view map-view" data-role="map-view" aria-label="Editor de mapas" hidden></section>
+        <section class="library-view" data-role="library-view" aria-label="Biblioteca de recursos" hidden></section>
+      </main>
+      <aside class="panel panel-inspector" data-panel="inspector" aria-label="Inspector">
+        <header class="panel-head">
+          <span class="panel-title">Inspector</span>
+          <button type="button" class="panel-close" data-panel-close aria-label="Cerrar Inspector">✕</button>
+        </header>
+        <div class="panel-body" data-role="inspector-panel"></div>
+      </aside>
+      <section class="panel panel-console" data-panel="console" aria-label="Recursos y consola">
+        <header class="panel-head">
+          <span class="panel-title">Recursos y consola</span>
+          <button type="button" class="panel-close" data-panel-close aria-label="Cerrar Recursos y consola">✕</button>
+        </header>
+        <div class="panel-body" data-role="console-panel"></div>
       </section>
-      <section class="library-view map-view" data-role="map-view" aria-label="Editor de mapas" hidden></section>
-      <section class="library-view" data-role="library-view" aria-label="Biblioteca de recursos" hidden></section>
-    </main>
+    </div>
+    <div class="drawer-backdrop" data-role="drawer-backdrop" hidden></div>
   </div>
 `;
 
@@ -109,11 +181,21 @@ export class StudioApp {
   private suppressReadyToast = false;
   private resetTouchDirections: () => void = () => undefined;
 
+  private studioEl!: HTMLDivElement;
   private gameView!: HTMLElement;
   private mapViewEl!: HTMLElement;
   private libraryViewEl!: HTMLElement;
   private gameToolbar!: HTMLDivElement;
   private viewTabs: HTMLButtonElement[] = [];
+  private hierarchyPanelEl!: HTMLDivElement;
+  private inspectorPanelEl!: HTMLDivElement;
+  private consolePanelEl!: HTMLDivElement;
+  private drawerBackdrop!: HTMLDivElement;
+  private panelToggles: HTMLButtonElement[] = [];
+  private panelCloseButtons: HTMLButtonElement[] = [];
+  private openDrawer: DrawerPanel | null = null;
+  private consoleTab: ConsoleTab = 'resources';
+  private readonly logEntries: LogEntry[] = [];
   private gameContainer!: HTMLDivElement;
   private dirButtons: HTMLButtonElement[] = [];
   private dialogue!: HTMLDivElement;
@@ -133,11 +215,18 @@ export class StudioApp {
   async start(): Promise<void> {
     this.root.innerHTML = APP_TEMPLATE;
 
+    this.studioEl = this.mustQuery<HTMLDivElement>('.studio');
     this.gameView = this.mustQuery<HTMLElement>('[data-role="game-view"]');
     this.mapViewEl = this.mustQuery<HTMLElement>('[data-role="map-view"]');
     this.libraryViewEl = this.mustQuery<HTMLElement>('[data-role="library-view"]');
     this.gameToolbar = this.mustQuery<HTMLDivElement>('[data-role="game-toolbar"]');
     this.viewTabs = [...this.root.querySelectorAll<HTMLButtonElement>('[data-view]')];
+    this.hierarchyPanelEl = this.mustQuery<HTMLDivElement>('[data-role="hierarchy-panel"]');
+    this.inspectorPanelEl = this.mustQuery<HTMLDivElement>('[data-role="inspector-panel"]');
+    this.consolePanelEl = this.mustQuery<HTMLDivElement>('[data-role="console-panel"]');
+    this.drawerBackdrop = this.mustQuery<HTMLDivElement>('[data-role="drawer-backdrop"]');
+    this.panelToggles = [...this.root.querySelectorAll<HTMLButtonElement>('[data-panel-toggle]')];
+    this.panelCloseButtons = [...this.root.querySelectorAll<HTMLButtonElement>('[data-panel-close]')];
     this.gameContainer = this.mustQuery<HTMLDivElement>('[data-role="game"]');
     this.dirButtons = [...this.root.querySelectorAll<HTMLButtonElement>('[data-dir]')];
     this.dialogue = this.mustQuery<HTMLDivElement>('[data-role="dialogue"]');
@@ -147,6 +236,7 @@ export class StudioApp {
     this.toastEl = this.mustQuery<HTMLDivElement>('[data-role="toast"]');
 
     this.setupViewTabs();
+    this.setupWorkspacePanels();
     this.dialogue.addEventListener('click', () => {
       if (this.dialogueContinueEl.hidden) return;
       this.game?.dismissDialogue();
@@ -201,6 +291,10 @@ export class StudioApp {
       getProject: () => this.project,
       getBaseProject: () => this.baseProject,
       applyOverrides: (overrides) => this.applyLibraryOverrides(overrides),
+      onLibraryChange: (message) => {
+        this.appendLog(message, 'ok');
+        this.renderWorkspacePanels();
+      },
     });
     this.libraryView.init();
     if (!this.libraryService.hasPersistentStorage()) {
@@ -216,6 +310,7 @@ export class StudioApp {
         applyProjectOverrides(project, this.libraryService?.getOverrides() ?? EMPTY_OVERRIDES),
       getLibraryItems: () => this.libraryService?.items ?? [],
       saveProject: (project, previewMapId) => this.saveProjectFromEditor(project, previewMapId),
+      onStateChange: () => this.renderWorkspacePanels(),
     });
     this.mapEditorView.init();
     if (!this.projectStoragePersistent) {
@@ -223,6 +318,14 @@ export class StudioApp {
         'El almacenamiento de proyectos (IndexedDB) no está disponible: los cambios del editor solo durarán esta sesión.',
       );
     }
+
+    this.appendLog(
+      loadedProject
+        ? `Proyecto guardado cargado: ${this.baseProject.name}.`
+        : `Proyecto de ejemplo cargado: ${this.baseProject.name}.`,
+      'info',
+    );
+    this.renderWorkspacePanels();
 
     window.addEventListener('beforeunload', (event) => {
       if (!this.mapEditorView?.hasUnsavedChanges()) return;
@@ -278,18 +381,23 @@ export class StudioApp {
   ): Promise<{ readonly ok: boolean; readonly message: string }> {
     const validation = validateProject(project, this.knownResources());
     if (!validation.ok) {
-      return { ok: false, message: `No se puede guardar: ${validation.errors[0] ?? 'proyecto inválido'}` };
+      const message = `No se puede guardar: ${validation.errors[0] ?? 'proyecto inválido'}`;
+      this.appendLog(message, 'error');
+      return { ok: false, message };
     }
     const store = this.projectStore;
     if (!store) return { ok: false, message: 'El almacenamiento de proyectos todavía no está listo.' };
     try {
       await store.save(project);
     } catch {
-      return { ok: false, message: 'No se pudo guardar el proyecto en este navegador.' };
+      const message = 'No se pudo guardar el proyecto en este navegador.';
+      this.appendLog(message, 'error');
+      return { ok: false, message };
     }
 
     this.baseProject = project;
     this.project = applyProjectOverrides(project, this.libraryService?.getOverrides() ?? EMPTY_OVERRIDES);
+    this.appendLog(`Proyecto guardado: ${project.name}.`, 'ok');
     // La geometría del mundo puede haber cambiado: se reinicia la partida guardada.
     this.store?.clear();
     this.hideDialogue();
@@ -351,6 +459,8 @@ export class StudioApp {
       this.resetTouchDirections();
       this.game?.setInputEnabled(false);
     }
+    this.closeDrawer();
+    this.renderWorkspacePanels();
   }
 
   private resolveEngineResource(resourceId: string): EngineResourceSource | null {
@@ -399,12 +509,12 @@ export class StudioApp {
     this.suppressReadyToast = true;
     this.mountGame(save);
 
-    return {
-      ok: true,
-      message: isEmptyOverrides(nextOverrides)
-        ? 'Proyecto original restaurado. El juego se reinició con los recursos incluidos.'
-        : 'Aplicado al proyecto. El juego se reinició con los cambios.',
-    };
+    const message = isEmptyOverrides(nextOverrides)
+      ? 'Proyecto original restaurado. El juego se reinició con los recursos incluidos.'
+      : 'Aplicado al proyecto. El juego se reinició con los cambios.';
+    this.appendLog(message, 'ok');
+    this.renderWorkspacePanels();
+    return { ok: true, message };
   }
 
   private setupTouchControls(): void {
@@ -498,6 +608,7 @@ export class StudioApp {
   }
 
   private showMessage(speaker: string | null, text: string, blocking: boolean): void {
+    this.appendLog(speaker ? `${speaker}: ${text}` : text, speaker === null ? 'info' : 'ok');
     this.speakerEl.textContent = speaker ?? 'Aviso';
     this.speakerEl.classList.toggle('is-system', speaker === null);
     this.dialogueTextEl.textContent = text;
@@ -525,6 +636,8 @@ export class StudioApp {
   }
 
   private showToast(text: string): void {
+    this.appendLog(text, 'info');
+    this.renderWorkspacePanels();
     this.toastEl.textContent = text;
     this.toastEl.hidden = false;
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
@@ -532,6 +645,284 @@ export class StudioApp {
       this.toastEl.hidden = true;
       this.toastTimer = null;
     }, 2600);
+  }
+
+  // -------------------------------------------------------------------------
+  // Espacio de trabajo (D-016): Jerarquía, Inspector y Recursos/Consola
+  // -------------------------------------------------------------------------
+
+  private setupWorkspacePanels(): void {
+    for (const button of this.panelToggles) {
+      button.addEventListener('click', () => {
+        const panel = button.dataset.panelToggle;
+        if (isDrawerPanel(panel)) this.toggleDrawer(panel);
+      });
+    }
+    for (const button of this.panelCloseButtons) {
+      button.addEventListener('click', () => this.closeDrawer());
+    }
+    this.drawerBackdrop.addEventListener('click', () => this.closeDrawer());
+    window.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && this.openDrawer !== null) this.closeDrawer();
+    });
+    window.addEventListener('resize', () => {
+      if (window.innerWidth >= 1024 && this.openDrawer !== null) this.closeDrawer();
+    });
+  }
+
+  private toggleDrawer(panel: DrawerPanel): void {
+    this.openDrawer = this.openDrawer === panel ? null : panel;
+    this.renderDrawerState();
+  }
+
+  private closeDrawer(): void {
+    if (this.openDrawer === null) return;
+    this.openDrawer = null;
+    this.renderDrawerState();
+  }
+
+  private renderDrawerState(): void {
+    this.studioEl.dataset.drawer = this.openDrawer ?? '';
+    this.drawerBackdrop.hidden = this.openDrawer === null;
+    for (const button of this.panelToggles) {
+      const active = button.dataset.panelToggle === this.openDrawer;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-expanded', String(active));
+    }
+  }
+
+  private appendLog(text: string, tone: LogTone): void {
+    const clean = text.trim();
+    if (!clean) return;
+    const trimmed = clean.length > 220 ? `${clean.slice(0, 219)}…` : clean;
+    this.logEntries.push({ time: logTime(new Date()), text: trimmed, tone });
+    if (this.logEntries.length > 60) this.logEntries.splice(0, this.logEntries.length - 60);
+    if (this.consolePanelEl) this.renderConsole();
+  }
+
+  private renderWorkspacePanels(): void {
+    if (!this.hierarchyPanelEl) return;
+    this.renderHierarchy();
+    this.renderInspector();
+    this.renderConsole();
+  }
+
+  private infoRow(label: string, value: string): HTMLElement {
+    return el(
+      'div',
+      { class: 'ws-row' },
+      el('span', { class: 'ws-row-label', text: label }),
+      el('span', { class: 'ws-row-value', text: value }),
+    );
+  }
+
+  private renderHierarchy(): void {
+    const project = this.baseProject;
+    const context = this.mapEditorView?.getContext() ?? null;
+    const rows: HTMLElement[] = [];
+
+    const maps = el('div', { class: 'ws-tree' });
+    for (const map of project.maps) {
+      const active = context?.mapId === map.id;
+      const button = el(
+        'button',
+        {
+          class: `ws-tree-item${active ? ' is-active' : ''}`,
+          attrs: {
+            type: 'button',
+            'aria-current': active ? 'true' : 'false',
+          },
+        },
+        el('span', { class: 'ws-tree-name', text: `${map.name}${map.id === project.startMapId ? ' ★' : ''}` }),
+        el('span', {
+          class: 'ws-tree-meta',
+          text: `${map.width}×${map.height} · ${map.layers.length} ${map.layers.length === 1 ? 'capa' : 'capas'} · ${map.npcs.length + map.signs.length} ent.`,
+        }),
+      );
+      button.addEventListener('click', () => {
+        this.mapEditorView?.selectMapById(map.id);
+        if (this.activeView !== 'map') {
+          this.switchView('map');
+        } else {
+          this.closeDrawer();
+          this.renderWorkspacePanels();
+        }
+      });
+      maps.append(button);
+    }
+
+    rows.push(
+      el(
+        'div',
+        { class: 'ws-section' },
+        el('p', { class: 'ws-kicker', text: 'Proyecto' }),
+        el('p', { class: 'ws-project-name', text: project.name }),
+        el('p', {
+          class: 'ws-kicker',
+          text: `Mapas (${project.maps.length}) · ★ = inicial`,
+        }),
+        maps,
+        el('p', {
+          class: 'ws-hint',
+          text: 'Toca un mapa para abrirlo en el editor. La capa superior se dibuja encima.',
+        }),
+      ),
+    );
+    this.hierarchyPanelEl.replaceChildren(...rows);
+  }
+
+  private renderInspector(): void {
+    const nodes: HTMLElement[] = [];
+    if (this.activeView === 'map') {
+      const context = this.mapEditorView?.getContext() ?? null;
+      if (!context) {
+        nodes.push(el('p', { class: 'ws-hint', text: 'No hay ningún mapa seleccionado.' }));
+      } else {
+        nodes.push(
+          el('p', { class: 'ws-kicker', text: 'Mapa activo' }),
+          el('p', { class: 'ws-project-name', text: context.mapName }),
+          this.infoRow('Tamaño', `${context.width} × ${context.height} casillas`),
+          this.infoRow('Capas', String(context.layers)),
+          this.infoRow('Capa activa', context.activeLayerName),
+          this.infoRow('NPC', String(context.npcs)),
+          this.infoRow('Carteles', String(context.signs)),
+          this.infoRow('Conexiones', String(context.connections)),
+          this.infoRow('Guardado', context.dirty ? 'Cambios sin guardar' : 'Al día'),
+          el('p', {
+            class: `ws-note${context.valid ? '' : ' is-error'}`,
+            text: context.valid ? 'Validación correcta.' : `Problema: ${context.error ?? 'proyecto inválido'}`,
+          }),
+          el('p', {
+            class: 'ws-hint',
+            text: 'Las propiedades del mapa, capas, NPC, carteles y conexiones se editan en los paneles del editor.',
+          }),
+        );
+      }
+    } else if (this.activeView === 'game') {
+      const startMap = this.project.maps.find((map) => map.id === this.project.startMapId);
+      const resourceRows = this.collectResourceRows();
+      const missing = resourceRows.filter((row) => !row.ok).length;
+      nodes.push(
+        el('p', { class: 'ws-kicker', text: 'Juego en ejecución' }),
+        el('p', { class: 'ws-project-name', text: this.project.game.title }),
+        this.infoRow('Mapa inicial', startMap?.name ?? this.project.startMapId),
+        this.infoRow('Mapas', String(this.project.maps.length)),
+        this.infoRow(
+          'Recursos',
+          missing === 0
+            ? `${resourceRows.length} disponibles`
+            : `${resourceRows.length - missing} de ${resourceRows.length} (faltan ${missing})`,
+        ),
+        this.infoRow('Partida guardada', this.store?.load() ? 'Sí' : 'No'),
+        el('p', {
+          class: 'ws-hint',
+          text: 'Muévete con la cruceta o WASD/flechas e interactúa con E/Espacio. Guarda partida con el botón Guardar de la barra superior.',
+        }),
+      );
+    } else {
+      const items = this.libraryService?.items ?? [];
+      const imported = items.filter((item) => item.origin === 'imported').length;
+      const overrides = this.libraryService?.getOverrides() ?? EMPTY_OVERRIDES;
+      const slots = overriddenSlots(overrides);
+      const overrideNodes: HTMLElement[] = [];
+      if (slots.length === 0) {
+        overrideNodes.push(el('p', { class: 'ws-hint', text: 'Sin ajustes de biblioteca aplicados.' }));
+      } else {
+        for (const slot of slots) {
+          const resourceId = slotResourceId(this.project, slot);
+          const item = this.libraryService?.findItem(resourceId);
+          overrideNodes.push(this.infoRow(SLOT_LABELS[slot], item?.name ?? resourceId));
+        }
+      }
+      nodes.push(
+        el('p', { class: 'ws-kicker', text: 'Biblioteca' }),
+        this.infoRow('Recursos', `${items.length} (${items.length - imported} incluidos, ${imported} importados)`),
+        el('p', { class: 'ws-kicker', text: 'Ajustes aplicados al proyecto' }),
+        ...overrideNodes,
+        el('p', {
+          class: 'ws-hint',
+          text: 'Los ajustes se aplican sobre el proyecto editado guardado y se pueden restaurar desde el detalle de un recurso.',
+        }),
+      );
+    }
+    this.inspectorPanelEl.replaceChildren(...nodes);
+  }
+
+  private collectResourceRows(): { readonly id: string; readonly name: string; readonly category: string; readonly ok: boolean }[] {
+    const ids = collectProjectResourceIds(this.project);
+    return ids.map((id) => {
+      const item = this.libraryService?.findItem(id);
+      return {
+        id,
+        name: item?.name ?? 'Recurso no encontrado',
+        category: item ? categoryLabel(item.category) : '—',
+        ok: item !== undefined,
+      };
+    });
+  }
+
+  private renderConsole(): void {
+    if (!this.consolePanelEl) return;
+    const tabs = el('div', {
+      class: 'ws-tabs',
+      attrs: { role: 'tablist', 'aria-label': 'Recursos y consola' },
+    });
+    const tabDefs: readonly { readonly id: ConsoleTab; readonly label: string }[] = [
+      { id: 'resources', label: 'Recursos' },
+      { id: 'log', label: 'Consola' },
+    ];
+    for (const tab of tabDefs) {
+      const active = this.consoleTab === tab.id;
+      const button = el('button', {
+        class: `ws-tab${active ? ' is-active' : ''}`,
+        text: tab.label,
+        attrs: { type: 'button', role: 'tab', 'aria-selected': String(active) },
+      });
+      button.addEventListener('click', () => {
+        this.consoleTab = tab.id;
+        this.renderConsole();
+      });
+      tabs.append(button);
+    }
+
+    const body = el('div', { class: 'ws-console-body' });
+    if (this.consoleTab === 'resources') {
+      const rows = this.collectResourceRows();
+      if (rows.length === 0) {
+        body.append(el('p', { class: 'ws-hint', text: 'El proyecto no declara recursos.' }));
+      } else {
+        const list = el('div', { class: 'ws-resource-list' });
+        for (const row of rows) {
+          list.append(
+            el(
+              'div',
+              { class: `ws-resource-row${row.ok ? '' : ' is-missing'}` },
+              el('span', { class: 'ws-resource-status', text: row.ok ? 'OK' : 'Falta' }),
+              el('span', { class: 'ws-resource-name', text: row.name }),
+              el('span', { class: 'ws-resource-meta', text: `${row.category} · ${row.id}` }),
+            ),
+          );
+        }
+        body.append(list);
+      }
+    } else if (this.logEntries.length === 0) {
+      body.append(el('p', { class: 'ws-hint', text: 'Sin mensajes todavía.' }));
+    } else {
+      const list = el('div', { class: 'ws-log-list' });
+      for (const entry of [...this.logEntries].reverse()) {
+        list.append(
+          el(
+            'div',
+            { class: `ws-log-entry is-${entry.tone}` },
+            el('span', { class: 'ws-log-time', text: entry.time }),
+            el('span', { class: 'ws-log-text', text: entry.text }),
+          ),
+        );
+      }
+      body.append(list);
+    }
+
+    this.consolePanelEl.replaceChildren(tabs, body);
   }
 
   private mustQuery<T extends Element>(selector: string): T {

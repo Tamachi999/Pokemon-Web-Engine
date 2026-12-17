@@ -1560,3 +1560,424 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
     justify-content: flex-end;
   }
 }
+
+/* ==========================================================================
+   Fase 4 — Espacio de trabajo tipo Unity (D-016)
+   Escritorio: paneles Jerarquía / Viewport / Inspector y Consola abajo.
+   Móvil: viewport principal + paneles como cajones desplegables.
+   ========================================================================== */
+
+.studio {
+  max-width: 1280px;
+  min-height: 100dvh;
+}
+
+.workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.viewport {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.viewport > section {
+  min-width: 0;
+}
+
+.workspace-mobile-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0;
+}
+
+.panel-toggle {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 8px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.panel-toggle.is-active {
+  background: linear-gradient(180deg, #5a9bff, #3b7de8);
+  border-color: #3b7de8;
+  color: #06121f;
+}
+
+.panel {
+  display: none;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.panel-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #c9d6e4;
+}
+
+.panel-close {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: #0b121b;
+  color: var(--muted);
+  border-radius: 8px;
+  min-width: 32px;
+  min-height: 32px;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.panel-body {
+  padding: 10px;
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-kicker {
+  margin: 0;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ws-project-name {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.ws-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ws-tree-item {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  border: 1px solid #1d2a3b;
+  background: #0b121b;
+  color: var(--text);
+  border-radius: 9px;
+  padding: 7px 8px;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ws-tree-item.is-active {
+  border-color: #6ea8ff;
+  background: rgba(76, 141, 255, 0.16);
+}
+
+.ws-tree-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.ws-tree-meta {
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.ws-hint {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.ws-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(36, 50, 68, 0.6);
+  font-size: 0.78rem;
+}
+
+.ws-row-label {
+  color: var(--muted);
+  flex: none;
+}
+
+.ws-row-value {
+  text-align: right;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ws-note {
+  margin: 4px 0 0;
+  font-size: 0.76rem;
+  color: #9fe6b6;
+}
+
+.ws-note.is-error {
+  color: #ffb4a8;
+}
+
+.ws-tabs {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+
+.ws-tab {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: #0b121b;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ws-tab.is-active {
+  background: rgba(76, 141, 255, 0.16);
+  border-color: #6ea8ff;
+  color: #d6e6ff;
+}
+
+.ws-console-body {
+  min-height: 0;
+}
+
+.ws-resource-list,
+.ws-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ws-resource-row {
+  display: grid;
+  grid-template-columns: 46px minmax(0, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  background: #0b121b;
+  border: 1px solid #1d2a3b;
+  border-radius: 8px;
+  padding: 4px 7px;
+}
+
+.ws-resource-status {
+  color: #9fe6b6;
+  font-weight: 800;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+}
+
+.ws-resource-row.is-missing .ws-resource-status {
+  color: #ffb4a8;
+}
+
+.ws-resource-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.ws-resource-meta {
+  color: var(--muted);
+  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.ws-log-entry {
+  display: flex;
+  gap: 8px;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  padding: 3px 0;
+  border-bottom: 1px solid rgba(36, 50, 68, 0.5);
+}
+
+.ws-log-time {
+  color: var(--muted);
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-log-text {
+  overflow-wrap: anywhere;
+}
+
+.ws-log-entry.is-ok .ws-log-text {
+  color: #9fe6b6;
+}
+
+.ws-log-entry.is-error .ws-log-text {
+  color: #ffb4a8;
+}
+
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(2, 6, 12, 0.58);
+}
+
+@media (max-width: 1023px) {
+  .panel-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .studio[data-drawer='hierarchy'] .panel-hierarchy,
+  .studio[data-drawer='inspector'] .panel-inspector,
+  .studio[data-drawer='console'] .panel-console {
+    display: flex;
+    position: fixed;
+    z-index: 60;
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    box-shadow: 0 0 60px rgba(0, 0, 0, 0.65);
+  }
+
+  .studio[data-drawer='hierarchy'] .panel-hierarchy {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(86vw, 340px);
+    border-radius: 0 12px 12px 0;
+  }
+
+  .studio[data-drawer='inspector'] .panel-inspector {
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: min(90vw, 380px);
+    border-radius: 12px 0 0 12px;
+  }
+
+  .studio[data-drawer='console'] .panel-console {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: 68dvh;
+    border-radius: 12px 12px 0 0;
+  }
+}
+
+@media (min-width: 1024px) {
+  .studio {
+    max-width: none;
+    height: 100dvh;
+    padding: 10px 12px;
+    overflow: hidden;
+  }
+
+  .topbar {
+    padding: 8px 12px;
+    flex: none;
+  }
+
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    gap: 8px;
+    grid-template-columns: 230px minmax(0, 1fr) 300px;
+    grid-template-rows: minmax(0, 1fr) 170px;
+    grid-template-areas:
+      'hierarchy viewport inspector'
+      'console console console';
+  }
+
+  .workspace-mobile-bar,
+  .panel-close,
+  .drawer-backdrop {
+    display: none;
+  }
+
+  .panel {
+    display: flex;
+    background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    box-shadow: var(--shadow);
+  }
+
+  .panel-hierarchy {
+    grid-area: hierarchy;
+  }
+
+  .viewport {
+    grid-area: viewport;
+    overflow: auto;
+  }
+
+  .panel-inspector {
+    grid-area: inspector;
+  }
+
+  .panel-console {
+    grid-area: console;
+  }
+
+  .panel-console .panel-body {
+    gap: 6px;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1250px) {
+  .workspace {
+    grid-template-columns: 200px minmax(0, 1fr) 260px;
+  }
+}
