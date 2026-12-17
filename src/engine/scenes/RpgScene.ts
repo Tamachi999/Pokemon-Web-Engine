@@ -56,6 +56,7 @@ export class RpgScene extends Phaser.Scene {
   private tileSize = 16;
   private facing: Direction = 'down';
   private flags: GameFlags = createInitialFlags();
+  private virtualDirection: Direction | null = null;
   private ready = false;
 
   constructor(data: RpgSceneData) {
@@ -126,6 +127,7 @@ export class RpgScene extends Phaser.Scene {
     else if (keys.S.isDown || cursors.down.isDown) direction = 'down';
     else if (keys.A.isDown || cursors.left.isDown) direction = 'left';
     else if (keys.D.isDown || cursors.right.isDown) direction = 'right';
+    else if (this.virtualDirection) direction = this.virtualDirection;
 
     const body = this.player.body;
     if (direction) {
@@ -182,6 +184,17 @@ export class RpgScene extends Phaser.Scene {
 
   playSaveSfx(): void {
     this.playSfx(this.project.audio.sfxSaveResourceId);
+  }
+
+  /** Direccion mantenida desde controles tactiles (null = ninguna). */
+  setVirtualDirection(direction: Direction | null): void {
+    this.virtualDirection = direction;
+  }
+
+  /** Pulsacion del boton tactil de interaccion. */
+  triggerInteract(): void {
+    if (!this.ready) return;
+    this.interact();
   }
 
   // -------------------------------------------------------------------------

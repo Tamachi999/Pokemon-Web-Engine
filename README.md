@@ -31,8 +31,15 @@ npm run dev -- --host 0.0.0.0
 
 ## Controles
 
+**Táctiles / ratón (móvil):**
+- **Cruceta** en pantalla: mantener pulsado para moverse en cuatro direcciones.
+- **Botón Interactuar** (E): hablar con el NPC o leer el cartel de la casilla enfrentada.
+
+**Teclado (escritorio):**
 - **W A S D** o **flechas**: movimiento en cuatro direcciones.
-- **E** o **Espacio**: interactuar con el NPC o el cartel de la casilla enfrentada.
+- **E** o **Espacio**: interactuar.
+
+En ambos casos:
 - **Guardar**: conserva posición, dirección y progreso en el navegador (`localStorage`).
 - **Reiniciar**: borra el guardado y devuelve al punto de inicio.
 

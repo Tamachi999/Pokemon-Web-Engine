@@ -75,5 +75,13 @@
 - El nombre del producto sigue pendiente de revisión de marca (D-011).
 - E2E Playwright pendiente por limitaciones del entorno (D-008).
 
+## Sesión 3 — Controles táctiles para móvil (2026-12-16)
+- Motivo: el prototipo solo respondía a teclado y el usuario juega desde el móvil sin teclado.
+- `RpgScene`: nuevo `virtualDirection` consultado en `update()` como alternativa al teclado; métodos `setVirtualDirection(dir | null)` y `triggerInteract()`.
+- `RpgGameHandle` expone `setVirtualDirection` y `triggerInteract`; la UI sigue sin importar Phaser.
+- `StudioApp`: cruceta táctil (4 botones con `pointerdown/up/cancel/lostpointercapture`, captura de puntero y seguimiento por `pointerId`) y botón circular **Interactuar**; se limpia el estado al perder el foco de la ventana. `touch-action: none` y `user-select: none` para evitar scroll/zoom accidental.
+- `styles.css`: estilos de cruceta y botón de acción, adaptados a pantallas pequeñas; ayuda actualizada.
+- Pruebas: `npm run typecheck`, `npm test` (49 en verde) y `npm run build` correctos. La interacción táctil concreta sigue pendiente de comprobación manual en el móvil (misma limitación de entorno: sin navegador automatizable en Termux).
+
 ## Próxima tarea concreta
-Tras confirmar manualmente la Fase 1 en navegador, iniciar la **Fase 2 — Biblioteca**: manifiesto consultable, categorías, etiquetas, búsqueda, filtros, miniaturas, carga bajo demanda e importación básica con metadatos/licencias.
+Tras confirmar manualmente la Fase 1 en navegador (incluidos los controles táctiles), iniciar la **Fase 2 — Biblioteca**: manifiesto consultable, categorías, etiquetas, búsqueda, filtros, miniaturas, carga bajo demanda e importación básica con metadatos/licencias.

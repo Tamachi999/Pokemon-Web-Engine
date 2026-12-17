@@ -6,6 +6,7 @@ import { createRpgGame, type RpgGameHandle } from '../engine/rpgGame';
 import type { Project } from '../projects/model';
 import { createSampleProject } from '../projects/sampleProject';
 import { Emitter } from '../shared/emitter';
+import { isDirection, type Direction } from '../shared/grid';
 import { createSave } from '../storage/saveCodec';
 import { SaveStore, getBrowserStorage, type KeyValueStorage } from '../storage/saveStore';
 
@@ -31,9 +32,22 @@ const APP_TEMPLATE = `
         </div>
         <div class="toast" data-role="toast" role="status" aria-live="polite" hidden></div>
       </div>
+      <section class="touch-controls" data-role="touch-controls" aria-label="Controles táctiles">
+        <div class="dpad" role="group" aria-label="Movimiento">
+          <button type="button" class="pad pad-up" data-dir="up" aria-label="Arriba">▲</button>
+          <button type="button" class="pad pad-left" data-dir="left" aria-label="Izquierda">◀</button>
+          <button type="button" class="pad pad-right" data-dir="right" aria-label="Derecha">▶</button>
+          <button type="button" class="pad pad-down" data-dir="down" aria-label="Abajo">▼</button>
+        </div>
+        <button type="button" class="btn-interact" data-action="interact" aria-label="Interactuar">
+          <span class="btn-interact-key">E</span>
+          <small>Interactuar</small>
+        </button>
+      </section>
       <p class="help">
-        <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> o flechas para mover ·
-        <kbd>E</kbd>/<kbd>Espacio</kbd> para interactuar · El guardado se conserva en este navegador
+        Toca la cruceta para moverte y <strong>Interactuar</strong> para hablar o examinar ·
+        Con teclado: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> y <kbd>E</kbd>/<kbd>Espacio</kbd> ·
+        El guardado se conserva en este navegador
       </p>
     </main>
   </div>
@@ -46,6 +60,7 @@ export class StudioApp {
   private store: SaveStore | null = null;
 
   private gameContainer!: HTMLDivElement;
+  private dirButtons: HTMLButtonElement[] = [];
   private dialogue!: HTMLDivElement;
   private speakerEl!: HTMLSpanElement;
   private dialogueTextEl!: HTMLParagraphElement;
@@ -63,6 +78,7 @@ export class StudioApp {
     this.root.innerHTML = APP_TEMPLATE;
 
     this.gameContainer = this.mustQuery<HTMLDivElement>('[data-role="game"]');
+    this.dirButtons = [...this.root.querySelectorAll<HTMLButtonElement>('[data-dir]')];
     this.dialogue = this.mustQuery<HTMLDivElement>('[data-role="dialogue"]');
     this.speakerEl = this.mustQuery<HTMLSpanElement>('[data-role="speaker"]');
     this.dialogueTextEl = this.mustQuery<HTMLParagraphElement>('[data-role="dialogue-text"]');
@@ -89,6 +105,68 @@ export class StudioApp {
       project: this.project,
       save: initialSave,
       bus: this.bus,
+    });
+
+    this.setupTouchControls();
+  }
+
+  private setupTouchControls(): void {
+    const activeDirections = new Map<number, Direction>();
+
+    const syncDirection = (): void => {
+      let current: Direction | null = null;
+      for (const direction of activeDirections.values()) current = direction;
+      this.game?.setVirtualDirection(current);
+      for (const button of this.dirButtons) {
+        const direction = button.dataset.dir;
+        button.classList.toggle('is-pressed', current !== null && direction === current);
+      }
+    };
+
+    for (const button of this.dirButtons) {
+      const rawDirection = button.dataset.dir;
+      if (!isDirection(rawDirection)) continue;
+      const direction: Direction = rawDirection;
+
+      button.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        activeDirections.set(event.pointerId, direction);
+        try {
+          button.setPointerCapture(event.pointerId);
+        } catch {
+          // Algunos navegadores antiguos no admiten captura de puntero.
+        }
+        syncDirection();
+      });
+
+      const release = (event: PointerEvent): void => {
+        if (!activeDirections.has(event.pointerId)) return;
+        activeDirections.delete(event.pointerId);
+        syncDirection();
+      };
+
+      button.addEventListener('pointerup', release);
+      button.addEventListener('pointercancel', release);
+      button.addEventListener('lostpointercapture', release);
+      button.addEventListener('contextmenu', (event) => event.preventDefault());
+    }
+
+    const interactButton = this.mustQuery<HTMLButtonElement>('[data-action="interact"]');
+    interactButton.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      interactButton.classList.add('is-pressed');
+      this.game?.triggerInteract();
+    });
+    const releaseInteract = (): void => interactButton.classList.remove('is-pressed');
+    interactButton.addEventListener('pointerup', releaseInteract);
+    interactButton.addEventListener('pointercancel', releaseInteract);
+    interactButton.addEventListener('pointerleave', releaseInteract);
+    interactButton.addEventListener('contextmenu', (event) => event.preventDefault());
+
+    window.addEventListener('blur', () => {
+      activeDirections.clear();
+      syncDirection();
+      releaseInteract();
     });
   }
 

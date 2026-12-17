@@ -224,12 +224,121 @@ body {
   pointer-events: none;
 }
 
+.touch-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 12px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  box-shadow: var(--shadow);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 56px);
+  grid-template-rows: repeat(3, 56px);
+  gap: 6px;
+  touch-action: none;
+}
+
+.pad {
+  appearance: none;
+  border: 1px solid #33465e;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #22314a, #182438);
+  color: var(--text);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: none;
+  transition:
+    transform 0.06s ease,
+    background 0.1s ease,
+    border-color 0.1s ease;
+}
+
+.pad:active,
+.pad.is-pressed {
+  background: linear-gradient(180deg, #5a9bff, #3b7de8);
+  border-color: #6ea8ff;
+  color: #06121f;
+  transform: scale(0.95);
+}
+
+.pad-up {
+  grid-area: 1 / 2;
+}
+
+.pad-left {
+  grid-area: 2 / 1;
+}
+
+.pad-right {
+  grid-area: 2 / 3;
+}
+
+.pad-down {
+  grid-area: 3 / 2;
+}
+
+.btn-interact {
+  appearance: none;
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  border: 1px solid #6ea8ff;
+  background: radial-gradient(circle at 35% 28%, #7db3ff, #3b7de8 65%, #2a5fc0);
+  color: #06121f;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  touch-action: none;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.4);
+  transition:
+    transform 0.06s ease,
+    filter 0.1s ease;
+}
+
+.btn-interact-key {
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.btn-interact small {
+  font-size: 0.6rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.btn-interact:active,
+.btn-interact.is-pressed {
+  transform: scale(0.93);
+  filter: brightness(1.15);
+}
+
 .help {
   margin: 0;
   color: var(--muted);
   font-size: 0.82rem;
   line-height: 1.9;
   text-align: center;
+}
+
+.help strong {
+  color: var(--text);
 }
 
 kbd {
@@ -264,5 +373,20 @@ kbd {
   .btn {
     padding: 7px 11px;
     font-size: 0.82rem;
+  }
+
+  .touch-controls {
+    padding: 10px 14px;
+  }
+
+  .dpad {
+    grid-template-columns: repeat(3, 50px);
+    grid-template-rows: repeat(3, 50px);
+    gap: 5px;
+  }
+
+  .btn-interact {
+    width: 82px;
+    height: 82px;
   }
 }

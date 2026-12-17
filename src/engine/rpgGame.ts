@@ -2,6 +2,7 @@
 
 import Phaser from 'phaser';
 import type { Project } from '../projects/model';
+import type { Direction } from '../shared/grid';
 import type { GameSave, GameSnapshot } from '../storage/saveCodec';
 import type { StudioBus } from './events';
 import { RPG_SCENE_KEY, RpgScene } from './scenes/RpgScene';
@@ -17,6 +18,8 @@ export interface RpgGameHandle {
   getSnapshot(): GameSnapshot | null;
   resetToSpawn(): void;
   playSaveSfx(): void;
+  setVirtualDirection(direction: Direction | null): void;
+  triggerInteract(): void;
   destroy(): void;
 }
 
@@ -55,6 +58,8 @@ export function createRpgGame(options: RpgGameOptions): RpgGameHandle {
     getSnapshot: () => getScene()?.getSnapshot() ?? null,
     resetToSpawn: () => getScene()?.resetToSpawn(),
     playSaveSfx: () => getScene()?.playSaveSfx(),
+    setVirtualDirection: (direction: Direction | null) => getScene()?.setVirtualDirection(direction),
+    triggerInteract: () => getScene()?.triggerInteract(),
     destroy: () => game.destroy(true),
   };
 }
