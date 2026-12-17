@@ -145,5 +145,10 @@
 - **Pruebas:** `npm run typecheck` sin errores; `npm test` 10 archivos / 116 pruebas en verde (nuevas pruebas de WAV 8/24/32 bits, float, extensible, MP3, OGG Vorbis/Opus, FLAC, M4A, rechazo de MP4 con vídeo, duración medida y tipos MIME); `npm run build` correcto.
 - **Verificación pendiente en móvil:** confirmar que el selector de Android muestra archivos de audio, importar un MP3/OGG/M4A/WAV real (incluido uno > 2 MB), reproducirlo con "Escuchar" y usarlo como música del juego. Formatos no cubiertos (p. ej. AAC/ADTS crudo o AMR) se rechazan con mensaje de formato no admitido.
 
+## Sesión 8 — Requisito futuro anotado: integración con PokéAPI (2026-12-16)
+- El usuario indicó, para más adelante, que el motor se conectará a PokéAPI para descargar recursos; el cliente descargará solo los que necesite, agrupados por categoría y generación, y el motor incluirá unos pocos recursos de PokéAPI de inicio.
+- Solo se actualizó la documentación (sin cambios de código ni dependencias): nueva decisión D-014 en `docs/DECISIONS.md`, sección pendiente en `docs/ROADMAP.md` y notas de arquitectura en `docs/ARCHITECTURE.md` (secciones renumeradas: límites de persistencia pasa a 14).
+- Pruebas: no aplica (solo documentación); el estado de código sigue en el commit `392dfff`.
+
 ## Próxima tarea concreta
 Confirmar manualmente la Fase 2 en el móvil siguiendo la lista de `docs/TESTING.md`; una vez verificada la aceptación, iniciar la **Fase 3 — Editor de mapas** (cuadrícula y zoom, capas, pintar/borrar tiles) sobre el modelo de proyecto existente.

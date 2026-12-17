@@ -151,7 +151,18 @@ Reglas respetadas:
 5. La pestaña activa controla el juego: en Biblioteca se desactiva la entrada y se pausa la música (`setInputEnabled(false)`), y se retiran las capturas de teclado para poder escribir en el buscador y los formularios.
 6. Eliminar un importado solo se permite si ningún ajuste del proyecto lo usa; también se borra de favoritos y se revoca su blob URL.
 
-## 13. Límites conocidos de persistencia (Fase 2)
+## 13. Integración futura con PokéAPI (D-014, no implementada)
+
+Requisito anotado para más adelante: el motor se conectará a PokéAPI para descargar recursos; el cliente pedirá solo los que necesite, agrupados por categoría y generación, y el motor incluirá unos pocos recursos de PokéAPI empaquetados de inicio.
+
+Puntos de arquitectura previstos (sin código todavía):
+- La procedencia del recurso (incluido, importado o PokéAPI) vive en la biblioteca/servicio; el motor sigue resolviendo IDs con `ResourceResolver` y no conoce la fuente.
+- El catálogo remoto se modelará con categoría y generación, y se integrará en el catálogo unificado `LibraryItem` cuando llegue la fase.
+- Los recursos descargados se cachearán en IndexedDB (almacén separado o versión nueva de la base `pokemon-rpg-studio`, con migración); `localStorage` queda reservado para preferencias de UI y la partida.
+- La descarga será bajo demanda y tolerante a fallos: sin red se usan los recursos empaquetados, la caché existente o se informa del recurso no disponible sin romper el editor.
+- El conjunto inicial empaquetado usará el mismo formato de manifiesto y `ResourceResolver` que los recursos incluidos actuales.
+
+## 14. Límites conocidos de persistencia (Fase 2)
 
 - Los recursos importados y los ajustes viven en el IndexedDB del navegador actual; todavía no hay exportación/importación de proyectos ni copias de seguridad (Fase 7).
 - Los ajustes de proyecto son un mecanismo acotado a tres ranuras mientras no exista editor (Fase 3); no sustituyen al modelo completo de datos de proyecto.

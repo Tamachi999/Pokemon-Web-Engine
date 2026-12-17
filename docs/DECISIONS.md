@@ -80,6 +80,18 @@ Se crean solo los módulos con contenido real: `src/app/` (UI), `src/engine/` (a
 - **Carga bajo demanda:** las tarjetas usan miniaturas ligeras; la imagen completa o el audio solo se solicitan al abrir el detalle o pulsar "Escuchar". La UI usa `textContent` para datos del usuario, nunca `innerHTML`.  
 **Consecuencias:** los recursos importados y los ajustes viven solo en el navegador actual (sin exportación todavía, Fase 7); la edición de metadatos y la eliminación de recursos en uso requerirán flujos específicos. IndexedDB no se prueba en Node: la lógica se prueba con `MemoryLibraryStore` inyectado y la capa IDB queda pendiente de verificación manual en navegador. Los límites de 2 MB (imágenes) y 24 MB (audio) mantienen la biblioteca ligera sin impedir sonidos de duración normal.
 
+## D-014 — Integración futura con PokéAPI (requisito anotado, no implementado)
+**Estado:** ANOTADA (2026-12-16)  
+**Contexto:** requisito indicado por el usuario para más adelante en el proyecto: el motor se conectará a PokéAPI para descargar recursos; el cliente descargará solo los que necesite, agrupados por categorías y generaciones; además el motor vendrá con unos pocos recursos de PokéAPI incluidos de inicio.  
+**Decisión (alcance anotado):**
+- Nueva fuente de recursos remota (PokéAPI) que convivirá en la biblioteca con los recursos incluidos y los importados por el usuario.
+- Catálogo remoto agrupado por **categoría** y **generación**.
+- Descarga **bajo demanda en el cliente**: solo se piden los recursos que el proyecto o la vista necesiten, con caché local (IndexedDB, nunca `localStorage`) para reutilizarlos y permitir su uso sin volver a descargarlos.
+- El motor incluirá un **conjunto inicial reducido** de recursos de PokéAPI empaquetados, disponible sin conexión.
+- El motor seguirá consumiendo recursos por ID a través del `ResourceResolver`; la procedencia (incluido, importado o PokéAPI) no debe filtrarse a la escena.
+**Pendiente de decidir al planificarlo:** fase de la hoja de ruta, endpoints y tipos de recurso concretos (sprites, iconos, sonidos, datos), formato de caché y claves, política de reintentos/límite de peticiones, comportamiento sin red y validación de respuestas. No se instala ninguna dependencia ni se escribe código de integración todavía.  
+**Consecuencias:** cualquier diseño de la biblioteca o del motor que se haga antes de esa fase debe mantener el catálogo desacoplado de la fuente y la carga por ID, para poder añadir el proveedor PokéAPI sin rehacer la escena ni la UI.
+
 ## Plantilla para nuevas decisiones
 ### D-XXX — Título
 - Estado: PROPUESTA / CONFIRMADA / RECHAZADA

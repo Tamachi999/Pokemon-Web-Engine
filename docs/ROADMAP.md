@@ -117,6 +117,14 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 
 **Aceptación:** dos o más clientes pueden participar en una sesión de prueba estable.
 
+## Pendiente de planificar — Integración con PokéAPI (D-014)
+- [ ] Conexión del motor con PokéAPI para descargar recursos.
+- [ ] Descarga bajo demanda en el cliente: solo los recursos necesarios, agrupados por categoría y generación.
+- [ ] Caché local/offline de los recursos descargados (a detallar al planificar).
+- [ ] Conjunto inicial reducido de recursos de PokéAPI incluido con el motor.
+
+**Estado:** ANOTADO (2026-12-16), sin implementar. Se planificará en una fase posterior; no se adelanta trabajo de fases actuales.
+
 ## Regla de avance
 
 Completar y verificar una fase antes de comenzar la siguiente. Si una tarea descubre un cambio arquitectónico necesario, registrar la decisión antes de continuar.
