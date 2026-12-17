@@ -7,15 +7,19 @@ import { categoryLabel } from '../library/catalog';
 import { FavoritesStore } from '../library/favorites';
 import { IndexedDbLibraryStore, isIndexedDbAvailable } from '../library/indexedDbStore';
 import { LibraryService } from '../library/libraryService';
+import type { LibraryItem } from '../library/model';
 import { MemoryLibraryStore, type LibraryStore } from '../library/stores';
 import type { Project } from '../projects/model';
 import {
   EMPTY_OVERRIDES,
+  PROJECT_SLOTS,
   SLOT_LABELS,
+  SLOT_OVERRIDE_KEY,
   applyProjectOverrides,
   isEmptyOverrides,
   overriddenSlots,
   slotResourceId,
+  slotShapeIncompatibility,
   type ProjectOverrides,
 } from '../projects/overrides';
 import { MemoryProjectStore, type ProjectStore } from '../projects/projectStore';
@@ -29,8 +33,9 @@ import { SaveStore, getBrowserStorage, type KeyValueStorage } from '../storage/s
 import { IndexedDbProjectStore } from '../storage/indexedDbProjectStore';
 import { LibraryView } from './LibraryView';
 import { MapEditorView } from './MapEditorView';
+import { PixelEditorView, type PixelSaveDraft } from './PixelEditorView';
 
-type StudioView = 'game' | 'map' | 'library';
+type StudioView = 'game' | 'map' | 'library' | 'pixel';
 type DrawerPanel = 'hierarchy' | 'inspector' | 'console';
 type ConsoleTab = 'resources' | 'log';
 type LogTone = 'info' | 'ok' | 'error';
@@ -82,6 +87,7 @@ const APP_TEMPLATE = `
         <button type="button" class="tab is-active" data-view="game" role="tab" aria-selected="true">Jugar</button>
         <button type="button" class="tab" data-view="map" role="tab" aria-selected="false">Mapa</button>
         <button type="button" class="tab" data-view="library" role="tab" aria-selected="false">Biblioteca</button>
+        <button type="button" class="tab" data-view="pixel" role="tab" aria-selected="false">Pixel</button>
       </nav>
       <div class="workspace-panel-toggles" role="group" aria-label="Mostrar u ocultar paneles">
         <button type="button" class="panel-visibility is-active" data-panel-visibility="hierarchy" aria-pressed="true">Jerarquía</button>
@@ -140,6 +146,7 @@ const APP_TEMPLATE = `
         </section>
         <section class="library-view map-view" data-role="map-view" aria-label="Editor de mapas" hidden></section>
         <section class="library-view" data-role="library-view" aria-label="Biblioteca de recursos" hidden></section>
+        <section class="library-view pixel-view" data-role="pixel-view" aria-label="Editor de pixel art" hidden></section>
       </main>
       <aside class="panel panel-inspector" data-panel="inspector" aria-label="Inspector">
         <header class="panel-head">
@@ -182,6 +189,7 @@ export class StudioApp {
   private libraryService: LibraryService | null = null;
   private libraryView: LibraryView | null = null;
   private mapEditorView: MapEditorView | null = null;
+  private pixelEditorView: PixelEditorView | null = null;
   private activeView: StudioView = 'game';
   private suppressReadyToast = false;
   private resetTouchDirections: () => void = () => undefined;
@@ -190,6 +198,7 @@ export class StudioApp {
   private gameView!: HTMLElement;
   private mapViewEl!: HTMLElement;
   private libraryViewEl!: HTMLElement;
+  private pixelViewEl!: HTMLElement;
   private gameToolbar!: HTMLDivElement;
   private viewTabs: HTMLButtonElement[] = [];
   private hierarchyPanelEl!: HTMLDivElement;
@@ -230,6 +239,7 @@ export class StudioApp {
     this.gameView = this.mustQuery<HTMLElement>('[data-role="game-view"]');
     this.mapViewEl = this.mustQuery<HTMLElement>('[data-role="map-view"]');
     this.libraryViewEl = this.mustQuery<HTMLElement>('[data-role="library-view"]');
+    this.pixelViewEl = this.mustQuery<HTMLElement>('[data-role="pixel-view"]');
     this.gameToolbar = this.mustQuery<HTMLDivElement>('[data-role="game-toolbar"]');
     this.viewTabs = [...this.root.querySelectorAll<HTMLButtonElement>('[data-view]')];
     this.hierarchyPanelEl = this.mustQuery<HTMLDivElement>('[data-role="hierarchy-panel"]');
@@ -309,6 +319,10 @@ export class StudioApp {
         this.appendLog(message, 'ok');
         this.renderWorkspacePanels();
       },
+      onEditInEditor: (itemId) => {
+        this.switchView('pixel');
+        void this.pixelEditorView?.openLibraryItem(itemId);
+      },
     });
     this.libraryView.init();
     if (!this.libraryService.hasPersistentStorage()) {
@@ -327,6 +341,18 @@ export class StudioApp {
       onStateChange: () => this.renderWorkspacePanels(),
     });
     this.mapEditorView.init();
+
+    this.pixelEditorView = new PixelEditorView(this.pixelViewEl, {
+      getService: () => this.libraryService,
+      onSaved: (item, isNew) => this.handlePixelResourceSaved(item, isNew),
+      onLog: (message, tone) => {
+        this.appendLog(message, tone);
+        this.renderWorkspacePanels();
+      },
+      onStateChange: () => this.renderWorkspacePanels(),
+      validateSave: (draft) => this.pixelSaveBlockReason(draft),
+    });
+    this.pixelEditorView.init();
     if (!this.projectStoragePersistent) {
       this.mapEditorView.showNotice(
         'El almacenamiento de proyectos (IndexedDB) no está disponible: los cambios del editor solo durarán esta sesión.',
@@ -441,7 +467,9 @@ export class StudioApp {
     for (const tab of this.viewTabs) {
       tab.addEventListener('click', () => {
         const view = tab.dataset.view;
-        if (view === 'game' || view === 'map' || view === 'library') this.switchView(view);
+        if (view === 'game' || view === 'map' || view === 'library' || view === 'pixel') {
+          this.switchView(view);
+        }
       });
     }
   }
@@ -457,6 +485,7 @@ export class StudioApp {
     this.gameView.hidden = view !== 'game';
     this.mapViewEl.hidden = view !== 'map';
     this.libraryViewEl.hidden = view !== 'library';
+    this.pixelViewEl.hidden = view !== 'pixel';
     this.gameToolbar.hidden = view !== 'game';
     for (const tab of this.viewTabs) {
       const active = tab.dataset.view === view;
@@ -466,6 +495,7 @@ export class StudioApp {
 
     if (view === 'library') this.libraryView?.onShow();
     if (view === 'map') this.mapEditorView?.onShow();
+    if (view === 'pixel') this.pixelEditorView?.onShow();
 
     if (view === 'game') {
       this.game?.setInputEnabled(true);
@@ -858,7 +888,7 @@ export class StudioApp {
           text: 'Muévete con la cruceta o WASD/flechas e interactúa con E/Espacio. Guarda partida con el botón Guardar de la barra superior.',
         }),
       );
-    } else {
+    } else if (this.activeView === 'library') {
       const items = this.libraryService?.items ?? [];
       const imported = items.filter((item) => item.origin === 'imported').length;
       const overrides = this.libraryService?.getOverrides() ?? EMPTY_OVERRIDES;
@@ -883,8 +913,83 @@ export class StudioApp {
           text: 'Los ajustes se aplican sobre el proyecto editado guardado y se pueden restaurar desde el detalle de un recurso.',
         }),
       );
+    } else {
+      const context = this.pixelEditorView?.getContext() ?? null;
+      if (!context) {
+        nodes.push(el('p', { class: 'ws-hint', text: 'No hay ningún lienzo abierto en el editor de pixel art.' }));
+      } else {
+        const symmetry =
+          [context.mirrorX ? 'horizontal ↔' : '', context.mirrorY ? 'vertical ↕' : '']
+            .filter((part) => part.length > 0)
+            .join(' y ') || 'Desactivada';
+        nodes.push(
+          el('p', { class: 'ws-kicker', text: 'Editor de pixel art' }),
+          el('p', { class: 'ws-project-name', text: context.sourceName }),
+          this.infoRow('Lienzo', `${context.width} × ${context.height} px`),
+          this.infoRow(
+            'Modo',
+            context.editingImported
+              ? 'Recurso importado (se actualiza)'
+              : 'Nuevo o copia (se guarda como importado)',
+          ),
+          this.infoRow('Herramienta', context.toolLabel),
+          this.infoRow('Color', context.colorHex),
+          this.infoRow('Pincel', `${context.brushSize} px`),
+          this.infoRow('Zoom', `${context.zoom}×`),
+          this.infoRow('Cuadrícula', context.grid ? 'Sí' : 'No'),
+          this.infoRow('Simetría', symmetry),
+          this.infoRow('Paleta', `${context.paletteCount} colores`),
+          this.infoRow('Píxeles pintados', String(context.opaquePixels)),
+          this.infoRow('Guardado', context.dirty ? 'Cambios sin guardar' : 'Al día'),
+          el('p', {
+            class: 'ws-hint',
+            text: 'Dibuja en el lienzo y pulsa Guardar para crear o actualizar el recurso PNG en la biblioteca; después puedes aplicarlo al proyecto desde Biblioteca.',
+          }),
+        );
+      }
     }
     this.inspectorPanelEl.replaceChildren(...nodes);
+  }
+
+  /** Impide editar un recurso en uso hacia una categoría o tamaño incompatible con su ranura. */
+  private pixelSaveBlockReason(draft: PixelSaveDraft): string | null {
+    if (!draft.editingId || !this.libraryService) return null;
+    const overrides = this.libraryService.getOverrides();
+    for (const slot of PROJECT_SLOTS) {
+      if (overrides[SLOT_OVERRIDE_KEY[slot]] !== draft.editingId) continue;
+      const incompatibility = slotShapeIncompatibility(
+        draft.category,
+        { width: draft.width, height: draft.height },
+        slot,
+      );
+      if (incompatibility) {
+        return `No se puede guardar: el recurso está en uso como «${SLOT_LABELS[slot]}» y el nuevo lienzo no es compatible (${incompatibility})`;
+      }
+    }
+    return null;
+  }
+
+  /** Un recurso de pixel art se guardo en la biblioteca: refresca y reinicia el juego si estaba en uso. */
+  private handlePixelResourceSaved(item: LibraryItem, isNew: boolean): void {
+    this.appendLog(
+      isNew
+        ? `Recurso «${item.name}» guardado en la biblioteca.`
+        : `Recurso «${item.name}» actualizado en la biblioteca.`,
+      'ok',
+    );
+    this.libraryView?.refresh();
+    const inUse = collectProjectResourceIds(this.project).includes(item.id);
+    if (inUse) {
+      const snapshot = this.game?.getSnapshot() ?? null;
+      const save = snapshot
+        ? createSave(this.project.projectId, snapshot, new Date().toISOString())
+        : null;
+      this.hideDialogue();
+      this.suppressReadyToast = true;
+      this.mountGame(save);
+      this.appendLog(`El juego se reinició con el recurso actualizado «${item.name}».`, 'info');
+    }
+    this.renderWorkspacePanels();
   }
 
   private collectResourceRows(): { readonly id: string; readonly name: string; readonly category: string; readonly ok: boolean }[] {

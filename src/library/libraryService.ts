@@ -33,6 +33,14 @@ export interface ImportRequest {
   readonly now?: string;
 }
 
+export interface UpdateImportedRequest {
+  readonly bytes: Uint8Array;
+  readonly fileName: string;
+  readonly metadata: ImportMetadataInput;
+  /** Miniatura 128x128 en data URL PNG generada por la capa de navegador. */
+  readonly thumbnailDataUrl: string | null;
+}
+
 export type ImportOutcome =
   | { readonly ok: true; readonly item: LibraryItem }
   | { readonly ok: false; readonly errors: readonly string[] };
@@ -179,6 +187,71 @@ export class LibraryService {
     return { ok: true, item };
   }
 
+  /**
+   * Actualiza un recurso importado existente (p. ej. tras editarlo en el editor
+   * de pixel art): conserva su ID y su fecha de importacion, valida el PNG y los
+   * metadatos, evita duplicados con otros recursos y sustituye el registro.
+   */
+  async updateImported(id: string, request: UpdateImportedRequest): Promise<ImportOutcome> {
+    const index = this.importedItems.findIndex((item) => item.id === id);
+    if (index < 0) {
+      return { ok: false, errors: ['El recurso ya no existe como importado en la biblioteca.'] };
+    }
+    const existing = this.importedItems[index];
+    if (!existing) return { ok: false, errors: ['El recurso ya no existe como importado en la biblioteca.'] };
+
+    const inspection = inspectResourceFile(request.bytes, request.fileName);
+    if (!inspection.ok) return { ok: false, errors: [inspection.error] };
+    if (inspection.info.format !== 'png') {
+      return { ok: false, errors: ['El editor de pixel art solo puede guardar recursos PNG.'] };
+    }
+
+    const metadataResult = validateImportMetadata(request.metadata, inspection.info);
+    if (!metadataResult.ok) return { ok: false, errors: metadataResult.errors };
+    const metadata = metadataResult.metadata;
+
+    const sha256 = sha256Hex(request.bytes);
+    // Se ignora el propio recurso para poder guardar sin cambios (mismo hash).
+    const duplicate = await this.findDuplicate(sha256, id);
+    if (duplicate) {
+      return { ok: false, errors: [`Este archivo ya existe en la biblioteca como «${duplicate.name}».`] };
+    }
+
+    // Copia sobre un ArrayBuffer propio para que el Blob sea valido tambien con bytes de otra vista.
+    const blobBytes = new Uint8Array(request.bytes.byteLength);
+    blobBytes.set(request.bytes);
+    const record: ImportedResourceRecord = {
+      origin: 'imported',
+      id: existing.id,
+      name: metadata.name,
+      category: metadata.category,
+      description: metadata.description,
+      tags: metadata.tags,
+      format: inspection.info.format,
+      version: existing.version,
+      ...(inspection.info.dimensions ? { dimensions: inspection.info.dimensions } : {}),
+      sizeBytes: request.bytes.byteLength,
+      sha256,
+      importedAt: existing.importedAt ?? new Date().toISOString(),
+      thumbnailDataUrl: request.thumbnailDataUrl,
+      blob: new Blob([blobBytes], { type: formatMimeType(inspection.info.format) }),
+    };
+
+    try {
+      await this.store.put(record);
+    } catch {
+      return {
+        ok: false,
+        errors: ['No se pudo guardar el recurso en el almacenamiento local del navegador.'],
+      };
+    }
+
+    const item = this.toItem(record);
+    this.importedItems = [...this.importedItems.slice(0, index), item, ...this.importedItems.slice(index + 1)];
+    if (existing.previewUrl !== item.previewUrl) this.releasePreviewUrl(existing.previewUrl);
+    return { ok: true, item };
+  }
+
   async deleteImported(id: string): Promise<DeleteOutcome> {
     const item = this.importedItems.find((candidate) => candidate.id === id);
     if (!item) return { ok: false, error: 'El recurso no existe o no es importado.' };
@@ -198,13 +271,7 @@ export class LibraryService {
     }
 
     this.importedItems = this.importedItems.filter((candidate) => candidate.id !== id);
-    try {
-      if (item.previewUrl.startsWith('blob:') && typeof URL.revokeObjectURL === 'function') {
-        URL.revokeObjectURL(item.previewUrl);
-      }
-    } catch {
-      // La URL temporal ya no es valida; no afecta a los datos guardados.
-    }
+    this.releasePreviewUrl(item.previewUrl);
     return { ok: true };
   }
 
@@ -230,8 +297,18 @@ export class LibraryService {
     return toImportedItem(record, url);
   }
 
-  private async findDuplicate(sha256: string): Promise<{ name: string } | null> {
+  private releasePreviewUrl(url: string): void {
+    if (!url.startsWith('blob:') || typeof URL.revokeObjectURL !== 'function') return;
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // La URL temporal ya no es valida; no afecta a los datos guardados.
+    }
+  }
+
+  private async findDuplicate(sha256: string, ignoreImportedId?: string): Promise<{ name: string } | null> {
     for (const item of this.importedItems) {
+      if (item.id === ignoreImportedId) continue;
       if (item.sha256 === sha256) return { name: item.name };
     }
     if (!this.readBuiltinBytes) return null;

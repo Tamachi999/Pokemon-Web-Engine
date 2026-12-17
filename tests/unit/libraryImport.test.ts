@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { findResource, formatMimeType, isAudioFormat } from '../../src/assets/library';
+import { createPixelBuffer, type Rgba } from '../../src/editor/pixelOps';
+import { encodePixelBufferPng } from '../../src/editor/pngCodec';
 import { LibraryService } from '../../src/library/libraryService';
 import type { ImportedResourceRecord } from '../../src/library/model';
 import {
@@ -765,4 +767,228 @@ describe('LibraryService', () => {
       errors: ['No se pudo guardar el recurso en el almacenamiento local del navegador.'],
     });
   });
+  it('updateImported conserva ID y fecha, sustituye PNG/metadatos y persiste el registro', async () => {
+    const { store, service } = createService();
+    await service.init();
+    const red: Rgba = { r: 220, g: 38, b: 38, a: 255 };
+    const blue: Rgba = { r: 29, g: 78, b: 216, a: 255 };
+    const pngA = encodePixelBufferPng(createPixelBuffer(64, 32, red));
+    const pngB = encodePixelBufferPng(createPixelBuffer(64, 32, blue));
+
+    const imported = await service.importResource({
+      bytes: pngA,
+      fileName: 'pasto.png',
+      metadata: validMetadata({ name: 'Pasto base', description: 'Original', category: 'tileset', tagsInput: 'pasto' }),
+      thumbnailDataUrl: 'data:image/png;base64,AAA',
+      now: '2026-12-16T12:00:00.000Z',
+    });
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+    const before = service.items.map((item) => item.id);
+    expect(imported.item.sha256).not.toBeNull();
+
+    const updated = await service.updateImported(imported.item.id, {
+      bytes: pngB,
+      fileName: 'pasto_editado.png',
+      metadata: validMetadata({
+        name: 'Pasto editado',
+        description: 'Retocado en pixel art',
+        category: 'tileset',
+        tagsInput: 'pasto, retocado',
+      }),
+      thumbnailDataUrl: 'data:image/png;base64,BBB',
+    });
+
+    expect(updated.ok).toBe(true);
+    if (!updated.ok) return;
+    expect(updated.item.id).toBe(imported.item.id);
+    expect(updated.item.name).toBe('Pasto editado');
+    expect(updated.item.description).toBe('Retocado en pixel art');
+    expect(updated.item.tags).toEqual(['pasto', 'retocado']);
+    expect(updated.item.thumbnailUrl).toBe('data:image/png;base64,BBB');
+    expect(updated.item.importedAt).toBe('2026-12-16T12:00:00.000Z');
+    expect(updated.item.sha256).not.toBe(imported.item.sha256);
+    expect(updated.item.sizeBytes).toBe(pngB.byteLength);
+    expect(updated.item.dimensions).toMatchObject({ width: 64, height: 32 });
+    expect(updated.item.previewUrl).toBe(`blob:test-${pngB.byteLength}`);
+
+    expect(service.items.map((item) => item.id)).toEqual(before);
+    expect(service.items).toHaveLength(before.length);
+    expect(service.findItem(imported.item.id)?.name).toBe('Pasto editado');
+    const stored = await store.list();
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.name).toBe('Pasto editado');
+    expect(stored[0]?.thumbnailDataUrl).toBe('data:image/png;base64,BBB');
+    const storedBytes = new Uint8Array(await stored[0]!.blob.arrayBuffer());
+    expect(storedBytes).toEqual(pngB);
+  });
+
+  it('updateImported ignora el propio recurso al comprobar duplicados', async () => {
+    const { store, service } = createService();
+    await service.init();
+    const png = encodePixelBufferPng(createPixelBuffer(64, 32, { r: 1, g: 2, b: 3, a: 255 }));
+    const other = encodePixelBufferPng(createPixelBuffer(64, 32, { r: 4, g: 5, b: 6, a: 255 }));
+
+    const first = await service.importResource({
+      bytes: png,
+      fileName: 'uno.png',
+      metadata: validMetadata({ name: 'Uno', category: 'tileset' }),
+      thumbnailDataUrl: null,
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+
+    // Guardar sin cambios (mismo hash y mismo ID) debe funcionar.
+    const same = await service.updateImported(first.item.id, {
+      bytes: png,
+      fileName: 'uno.png',
+      metadata: validMetadata({ name: 'Uno renombrado', category: 'tileset' }),
+      thumbnailDataUrl: null,
+    });
+    expect(same.ok).toBe(true);
+    if (same.ok) expect(same.item.name).toBe('Uno renombrado');
+
+    const second = await service.importResource({
+      bytes: other,
+      fileName: 'dos.png',
+      metadata: validMetadata({ name: 'Dos', category: 'tileset' }),
+      thumbnailDataUrl: null,
+    });
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+
+    const conflict = await service.updateImported(first.item.id, {
+      bytes: other,
+      fileName: 'dos-copia.png',
+      metadata: validMetadata({ name: 'Copia', category: 'tileset' }),
+      thumbnailDataUrl: null,
+    });
+    expect(conflict.ok).toBe(false);
+    if (!conflict.ok) expect(conflict.errors[0]).toMatch(/ya existe en la biblioteca como «Dos»/);
+    expect(service.findItem(first.item.id)?.name).toBe('Uno renombrado');
+    expect(await store.list()).toHaveLength(2);
+  });
+
+  it('updateImported rechaza IDs desconocidos, metadatos o PNG inválidos sin tocar el almacén', async () => {
+    const { store, service } = createService();
+    await service.init();
+    const png = encodePixelBufferPng(createPixelBuffer(64, 32, { r: 9, g: 8, b: 7, a: 255 }));
+    const imported = await service.importResource({
+      bytes: png,
+      fileName: 'base.png',
+      metadata: validMetadata({ name: 'Base', category: 'tileset' }),
+      thumbnailDataUrl: null,
+    });
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+
+    const unknown = await service.updateImported('imp-no-existe', {
+      bytes: png,
+      fileName: 'x.png',
+      metadata: validMetadata({ name: 'X', category: 'tileset' }),
+      thumbnailDataUrl: null,
+    });
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) expect(unknown.errors[0]).toMatch(/ya no existe/);
+
+    const badMetadata = await service.updateImported(imported.item.id, {
+      bytes: png,
+      fileName: 'base.png',
+      metadata: validMetadata({ name: '', category: 'audio', tagsInput: 'a,b,c,d,e,f,g,h,i' }),
+      thumbnailDataUrl: null,
+    });
+    expect(badMetadata.ok).toBe(false);
+
+    const badPng = await service.updateImported(imported.item.id, {
+      bytes: ascii('no es un png'),
+      fileName: 'base.png',
+      metadata: validMetadata({ name: 'Base', category: 'tileset' }),
+      thumbnailDataUrl: null,
+    });
+    expect(badPng.ok).toBe(false);
+
+    const audioBytes = await service.updateImported(imported.item.id, {
+      bytes: WAV_BYTES,
+      fileName: 'sonido.wav',
+      metadata: validMetadata({ name: 'Sonido', category: 'audio' }),
+      thumbnailDataUrl: null,
+    });
+    expect(audioBytes.ok).toBe(false);
+    if (!audioBytes.ok) expect(audioBytes.errors[0]).toMatch(/solo puede guardar recursos PNG/);
+
+    expect(service.findItem(imported.item.id)?.name).toBe('Base');
+    const storedAfterInvalid = await store.list();
+    expect(storedAfterInvalid).toHaveLength(1);
+    expect(storedAfterInvalid[0]?.name).toBe('Base');
+
+    const brokenStore = new MemoryLibraryStore();
+    const brokenService = new LibraryService({
+      store: brokenStore,
+      projectId: 'starter-pradera',
+      createObjectUrl: (blob) => `blob:test-${blob.size}`,
+    });
+    await brokenService.init();
+    const ok = await brokenService.importResource({
+      bytes: png,
+      fileName: 'base.png',
+      metadata: validMetadata({ name: 'Base', category: 'tileset' }),
+      thumbnailDataUrl: null,
+    });
+    expect(ok.ok).toBe(true);
+    if (!ok.ok) return;
+    brokenStore.put = async () => {
+      throw new Error('Cuota agotada');
+    };
+    const failed = await brokenService.updateImported(ok.item.id, {
+      bytes: png,
+      fileName: 'base.png',
+      metadata: validMetadata({ name: 'Base 2', category: 'tileset' }),
+      thumbnailDataUrl: null,
+    });
+    expect(failed.ok).toBe(false);
+    expect(brokenService.findItem(ok.item.id)?.name).toBe('Base');
+  });
+
+  it('updateImported libera la URL de vista previa anterior cuando cambia el PNG', async () => {
+    const { service } = createService();
+    await service.init();
+    const small = encodePixelBufferPng(createPixelBuffer(48, 64, { r: 10, g: 20, b: 30, a: 255 }));
+    const large = encodePixelBufferPng(createPixelBuffer(64, 32, { r: 40, g: 50, b: 60, a: 255 }));
+    expect(small.byteLength).not.toBe(large.byteLength);
+
+    const imported = await service.importResource({
+      bytes: small,
+      fileName: 'heroe.png',
+      metadata: validMetadata({ name: 'Héroe', category: 'spritesheet' }),
+      thumbnailDataUrl: null,
+    });
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+    const oldUrl = imported.item.previewUrl;
+    expect(oldUrl).toBe(`blob:test-${small.byteLength}`);
+
+    const revoke = vi.fn();
+    const originalRevoke = URL.revokeObjectURL;
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revoke, configurable: true, writable: true });
+    try {
+      const updated = await service.updateImported(imported.item.id, {
+        bytes: large,
+        fileName: 'heroe.png',
+        metadata: validMetadata({ name: 'Héroe', category: 'tileset' }),
+        thumbnailDataUrl: null,
+      });
+      expect(updated.ok).toBe(true);
+      if (!updated.ok) return;
+      expect(updated.item.previewUrl).toBe(`blob:test-${large.byteLength}`);
+      expect(updated.item.dimensions).toMatchObject({ width: 64, height: 32 });
+      expect(revoke).toHaveBeenCalledWith(oldUrl);
+    } finally {
+      Object.defineProperty(URL, 'revokeObjectURL', {
+        value: originalRevoke,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
 });

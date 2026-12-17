@@ -10,14 +10,14 @@ Verificar que las funcionalidades son reales, persistentes y compatibles, no sol
 - Rendimiento: carga de mapas, sprites, audio y bibliotecas grandes.
 - Compatibilidad: navegadores de escritorio y móviles objetivo.
 
-## Herramientas (Fases 1–3)
-- **Vitest 5.1.2** en entorno `node`: `npm test` (12 archivos, 139 pruebas en la Fase 3).
+## Herramientas (Fases 1–4)
+- **Vitest 5.1.2** en entorno `node`: `npm test` (13 archivos, 158 pruebas en la Fase 4).
 - **TypeScript 6.0.3** en modo estricto: `npm run typecheck`.
 - **Vite 8.4.4**: `npm run build` y `npm run preview` para comprobar el build servido.
 - **E2E:** pendiente de adoptar Playwright (D-008); no instalado en Termux. La verificación visual se realiza manualmente con `npm run dev` en el navegador.
 
 ## Reglas de prueba
-- La lógica pura se prueba sin DOM ni Phaser (utilidades de cuadrícula, modelo de proyecto, validación/migración de proyectos, operaciones del editor de mapas, conexiones entre mapas, códec de guardado, búsqueda/filtros, SHA-256, inspección de archivos, overrides y servicio de biblioteca).
+- La lógica pura se prueba sin DOM ni Phaser (utilidades de cuadrícula, modelo de proyecto, validación/migración de proyectos, operaciones del editor de mapas, conexiones entre mapas, operaciones del editor de pixel art, codificador PNG verificado con `node:zlib.inflateSync`, códec de guardado, búsqueda/filtros, SHA-256, inspección de archivos, overrides y servicio de biblioteca incluida la actualización de importados).
 - El almacenamiento se prueba con dobles inyectados (`KeyValueStorage`, `MemoryLibraryStore`, `MemoryProjectStore`); IndexedDB real, `localStorage`, canvas, punteros táctiles y blob URLs solo se ejercitan en el navegador.
 - El manifiesto de recursos se valida contra los archivos reales de `public/assets/` (firma PNG/WAV, dimensiones, número de frames y miniaturas 128×128 en `public/assets/thumbs/`).
 - Las importaciones se prueban con bytes reales de los recursos generados (PNG 64×32, PNG 48×64, PNG 128×128 y WAV) y con archivos corruptos o fuera de límites (firmas, cabeceras, duración > 120 s, tamaño > 2 MB en imágenes y > 24 MB en audio). Los contenedores MP3, OGG, M4A y FLAC se prueban con bytes sintéticos válidos y con casos rechazados (OGG sin Vorbis/Opus, MP4 con vídeo, M4A sin pista de audio, FLAC/ID3 truncados). La comprobación de reproducción con `Audio` y la medición de duración en navegador quedan dentro de la verificación manual.
@@ -50,6 +50,14 @@ Verificar que las funcionalidades son reales, persistentes y compatibles, no sol
 3. En Inspector, revisar Jugar (mapa inicial, mapas, recursos disponibles, partida guardada), Mapa (contexto y validación) y Biblioteca (incluidos/importados y ajustes aplicados). Comprobar que se actualiza al guardar partida, importar/eliminar un recurso o aplicar/restaurar un ajuste.
 4. En Recursos y consola, alternar Recursos (lista de recursos del proyecto con OK/Falta) y Consola (mensajes con hora; deben aparecer los avisos de guardado, ajustes, importación/eliminación y mensajes del juego).
 5. Girar el móvil a horizontal (600–1023 px) o usar una tablet: deben verse a la vez Jerarquía, Viewport, Inspector y Consola abajo, sin dock de cajones; la marca desaparece de la barra superior y aparecen los botones Jerarquía / Inspector / Consola para plegar y desplegar cada panel. En Jugar, el marco del juego y la cruceta deben quedar en dos columnas. Probar a plegar Jerarquía e Inspector (el Viewport debe ensancharse) y Consola (debe ganar altura); en pantallas de poca altura (≤480 px) los controles y la consola se reducen. Redimensionar entre los tres rangos (<600, 600–1023, ≥1024) y verificar que el layout cambia sin recargar.
+
+## Verificación manual pendiente del editor de pixel art (Fase 4, D-017)
+1. Abrir la pestaña **Pixel**: aparece un lienzo de tileset 64×32 con cuadrícula y paleta. Probar lápiz (tamaño 1 y 4), borrador, relleno, cuentagotas (debe copiar el color y volver al lápiz), línea, rectángulo, simetría ↔/↕, cuadrícula, zoom −/＋ y Mover con zoom alto. Comprobar que deshacer/rehacer revierte y reaplica trazos y que el indicador pasa de «Borrador sin guardar» a «Cambios sin guardar» y vuelve a limpio al deshacer todo.
+2. Guardar un lienzo nuevo (tileset 64×32 y spritesheet 48×64) con nombre, categoría, etiquetas y descripción: debe aparecer en **Biblioteca** con miniatura, abrirse en el detalle y seguir ahí tras recargar la página (IndexedDB). Intentar guardar con nombre vacío o etiquetas inválidas y comprobar el mensaje de error.
+3. Abrir un PNG incluido desde el selector de la pestaña Pixel o con «Abrir en editor de pixel art» del detalle de Biblioteca: se abre como copia con «(edición)» y al guardar se crea un recurso importado nuevo sin modificar el incluido. Abrir un PNG importado: se edita directamente y «Guardar cambios» conserva el ID y la fecha de importación, actualiza miniatura/tamaño y persiste tras recargar; guardar sin cambios no debe dar error de duplicado.
+4. Usar el recurso guardado en el juego desde Biblioteca (tileset 64×32 o sprite 48×64 con «Usar aquí»), comprobar que el juego lo muestra y que el ajuste persiste. Volver a editar ese importado en uso pintando un cambio compatible y guardar: el juego debe reiniciarse conservando la posición. Intentar cambiar su categoría o tamaño a uno incompatible con la ranura en uso: el guardado debe bloquearse con un aviso.
+5. Intentar abrir en el editor un PNG importado de más de 512 px por lado: debe rechazarse con un mensaje claro. Los audios no muestran el botón de abrir en pixel art. Comprobar el comportamiento táctil en vertical (<600 px) y en horizontal (600–1023 px): el lienzo se dibuja con el dedo, no desplaza la página, el panel lateral y los botones siguen accesibles, y el Inspector muestra el contexto del lienzo.
+6. Intentar abrir otro lienzo con cambios sin guardar: debe pedir confirmación; si se cancela, se conserva el borrador. Comprobar que los avisos de apertura/guardado/error aparecen en la Consola del espacio de trabajo.
 
 ## Flujos críticos
 1. Crear proyecto.

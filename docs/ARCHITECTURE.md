@@ -96,19 +96,22 @@ Mantenerlo fuera del núcleo inicial. Diseñar interfaces para sincronización f
 
 Registrar toda decisión importante en `DECISIONS.md`, incluyendo alternativas, consecuencias y fecha.
 
-## 11. Estructura implementada (Fases 1–3)
+## 11. Estructura implementada (Fases 1–4)
 
 ```text
 src/
 ├── main.ts                 punto de entrada: monta la app
 ├── app/
-│   ├── StudioApp.ts        shell DOM, pestañas Jugar/Mapa/Biblioteca, guardado, proyecto, ajustes y montaje del juego; no importa Phaser directamente
+│   ├── StudioApp.ts        shell DOM, pestañas Jugar/Mapa/Biblioteca/Pixel, guardado, proyecto, ajustes y montaje del juego; no importa Phaser directamente
 │   ├── MapEditorView.ts    editor de mapas (canvas 2D, paleta, capas, entidades, conexiones); solo DOM/Canvas
+│   ├── PixelEditorView.ts  editor de pixel art (canvas 2D, herramientas, paleta, metadatos y guardado en biblioteca); solo DOM/Canvas
 │   ├── LibraryView.ts      UI de biblioteca (lista, filtros, favoritos, detalle, importación); solo DOM
 │   ├── thumbnails.ts       miniaturas 128×128 con canvas 2D para PNG importados
 │   └── styles.css
 ├── editor/
-│   └── mapOps.ts           operaciones puras e inmutables del editor de mapas + límites
+│   ├── mapOps.ts           operaciones puras e inmutables del editor de mapas + límites
+│   ├── pixelOps.ts         buffer RGBA y operaciones puras de dibujo (pincel, línea, rectángulo, relleno, simetría, paleta)
+│   └── pngCodec.ts         codificador PNG RGBA puro (CRC32/Adler32, bloques deflate almacenados)
 ├── engine/
 │   ├── events.ts           StudioBus: eventos tipados motor -> UI
 │   ├── resourceSource.ts   EngineResourceSource, ResourceResolver y resolvedor del manifiesto incluido
@@ -123,14 +126,14 @@ src/
 │   ├── stores.ts           contratos de almacén y MemoryLibraryStore
 │   ├── indexedDbStore.ts   LibraryStore sobre IndexedDB (almacenes resources y project-overrides)
 │   ├── favorites.ts        favoritos en localStorage (preferencia de UI)
-│   └── libraryService.ts   alta/baja de importados, duplicados, overrides y respaldo en memoria
+│   └── libraryService.ts   alta/actualización/baja de importados, duplicados, overrides y respaldo en memoria
 ├── projects/
 │   ├── model.ts            modelo versionado (formato v2, independiente de Phaser)
 │   ├── validate.ts         validación estricta, recursos conocidos y migración v1 -> v2
 │   ├── projectStore.ts     contrato ProjectStore y MemoryProjectStore
 │   ├── sampleProject.ts    proyecto "starter-pradera" (mapa ASCII 20x15)
 │   ├── resources.ts        IDs de recursos necesarios para ejecutar un proyecto
-│   └── overrides.ts        ajustes de proyecto (música, sprite, tileset) y compatibilidad
+│   └── overrides.ts        ajustes de proyecto (música, sprite, tileset), compatibilidad y forma de recursos
 ├── assets/library.ts       manifiesto de biblioteca (IDs, metadatos, miniaturas)
 ├── storage/
 │   ├── studioDb.ts         apertura compartida de IndexedDB "pokemon-rpg-studio" v2 (resources, project-overrides, projects)
@@ -189,8 +192,18 @@ Puntos de arquitectura previstos (sin código todavía):
 ## 16. Espacio de trabajo tipo Unity (Fase 4, D-016)
 
 Estado: **base implementada (2026-12-16)** sin dependencias nuevas y sin cambiar los contratos de la lógica pura:
-- **Escritorio (≥ 1024 px):** `.workspace` usa CSS Grid con paneles acoplados: **Jerarquía** a la izquierda (árbol de mapas; al tocar uno se abre en el editor), **Viewport** central (Jugar / Mapa / Biblioteca), **Inspector** a la derecha (contexto del mapa activo, estado del juego o ajustes de biblioteca) y **Recursos y consola** abajo (recursos del proyecto con estado disponible/faltante y registro de mensajes con hora y tono).
+- **Escritorio (≥ 1024 px):** `.workspace` usa CSS Grid con paneles acoplados: **Jerarquía** a la izquierda (árbol de mapas; al tocar uno se abre en el editor), **Viewport** central (Jugar / Mapa / Biblioteca / Pixel), **Inspector** a la derecha (contexto del mapa activo, estado del juego o ajustes de biblioteca) y **Recursos y consola** abajo (recursos del proyecto con estado disponible/faltante y registro de mensajes con hora y tono).
 - **Tablet/móvil en horizontal (600–1023 px):** layout compacto de tres columnas fluidas (`clamp`) + consola inferior, con barra superior reducida (sin marca) y botones Jerarquía / Inspector / Consola para plegar paneles y ampliar el Viewport; en poca altura (≤480 px) se reducen consola y controles, y en Jugar el marco va en dos columnas con la cruceta.
 - **Teléfono en vertical (< 600 px):** dock inferior fijo con botones Jerarquía / Inspector / Consola que abre cada panel como cajón fijo con fondo atenuado; se cierra con ✕, tocando fuera o con Escape (y automáticamente al cambiar de vista). El viewport ocupa el área principal.
 - **Integración:** `StudioApp` construye el shell y renderiza los paneles; `MapEditorView` expone `getContext()`, `selectMapById()` y la opción `onStateChange` para refrescar Inspector/Jerarquía sin acoplar el editor al shell; `LibraryView` admite `onLibraryChange` tras importar o eliminar recursos.
-- **Pendiente de fases posteriores:** paneles específicos para los editores de pixel art, sprites, animaciones, tilesets y audio (Fase 4 en curso), criaturas y eventos (Fases 5–6). Los paneles actuales son funcionales con los datos existentes; el estado del layout (panel abierto) es preferencia de sesión de UI y no se persiste como dato de proyecto.
+- **Editores:** el editor de pixel art (sección 17) ya expone su contexto al Inspector y registra avisos en la consola; los paneles específicos para sprites, animaciones, tilesets y audio (Fase 4 en curso), criaturas y eventos (Fases 5–6) quedan pendientes. El estado del layout (panel abierto) es preferencia de sesión de UI y no se persiste como dato de proyecto.
+
+
+## 17. Flujo del editor de pixel art (Fase 4, D-017)
+
+1. **Lógica pura:** `src/editor/pixelOps.ts` define un buffer RGBA (`width`, `height`, `Uint8Array` de `width × height × 4`) y operaciones que lo mutan en su lugar: `drawBrushPoint`, `drawBrushLine`, `drawRect`, `floodFill`, `setPixel` con simetría, `getPixel`, `extractPalette`, `countOpaquePixels`, `parseHexColor`/`colorToHex`/`colorToCss`. El editor guarda copias del buffer para deshacer/rehacer (límite 50) y una copia de referencia para saber si hay cambios sin guardar. `src/editor/pngCodec.ts` codifica el buffer como PNG RGBA de 8 bits con filtro 0 y bloques deflate almacenados (válido para cualquier navegador y para `inspectResourceFile`).
+2. **Apertura:** la pestaña **Pixel** arranca con un tileset nuevo de 64×32. El selector «Lienzo» permite crear un tileset 64×32, un spritesheet 48×64 o abrir cualquier PNG de la biblioteca con lado ≤ 512 px. Los recursos incluidos se cargan como copia con el nombre «(edición)»; los importados conservan su ID y se marcan como edición directa. La imagen se carga con `Image` en un canvas auxiliar para extraer sus píxeles RGBA; los recursos incluidos son del mismo origen y los importados usan blob URL propia, por lo que el canvas no queda contaminado.
+3. **Dibujo:** `PixelEditorView` pinta el buffer sobre un canvas escalado por `zoom` con tablero de transparencia, cuadrícula y ejes de simetría. Los eventos de puntero se convierten a casillas del buffer; lápiz/borrador pintan al arrastrar con interpolación Bresenham, línea/rectángulo previsualizan desde una copia del trazo, relleno y cuentagotas actúan al tocar y «Mover» desplaza el contenedor con scroll cuando el lienzo ampliado no cabe. El canvas usa `touch-action: none` y captura de puntero; el contenedor `.px-canvas-scroll` se desplaza con margen automático para no recortar el borde superior/izquierdo.
+4. **Guardado:** al guardar se codifica el buffer a PNG, se genera una miniatura 128×128 con canvas (`createImageThumbnailDataUrl`) y se llama a `LibraryService.importResource` (lienzo nuevo o copia de incluido) o a `LibraryService.updateImported` (importado existente). Antes de guardar, `StudioApp` comprueba con `slotShapeIncompatibility` que el recurso no esté aplicado a una ranura de proyecto que dejaría de ser compatible. Si la operación tiene éxito, el editor pasa a editar el recurso guardado, la biblioteca se refresca, se registra el aviso en la consola y, si el recurso está en uso en el proyecto efectivo, se remonta Phaser con el snapshot actual.
+5. **Uso en el juego:** los ajustes de proyecto siguen siendo `ProjectOverrides` (D-013). Un recurso creado o actualizado se aplica desde el detalle de la biblioteca («Usar aquí» en la ranura correspondiente), lo que persiste el ajuste, recalcula el proyecto efectivo y reinicia el juego. El detalle de la biblioteca ofrece «Abrir en editor de pixel art» para volver al editor con ese PNG.
+6. **Límites actuales:** sin selección, capas, tamaños personalizados en la UI, importación de archivo dentro del editor ni exportación a archivo; el historial y el lienzo actual no se persisten entre recargas; solo se editan PNG de hasta 512 px por lado.

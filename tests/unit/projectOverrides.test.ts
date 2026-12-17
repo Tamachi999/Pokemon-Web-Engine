@@ -11,6 +11,7 @@ import {
   sanitizeProjectOverrides,
   slotIncompatibility,
   slotResourceId,
+  slotShapeIncompatibility,
   withSlotOverride,
 } from '../../src/projects/overrides';
 import { collectProjectResourceIds } from '../../src/projects/resources';
@@ -161,6 +162,21 @@ describe('ranuras y compatibilidad', () => {
     expect(slotIncompatibility(SPRITE_48x64, 'music')).toBe('Necesita un recurso de audio.');
     expect(slotIncompatibility(SPRITE_OTHER, 'playerSprite')).toBe('Necesita un spritesheet PNG de 48×64 px.');
     expect(slotIncompatibility(TILESET_OTHER, 'tileset')).toBe('Necesita un tileset PNG de 64×32 px.');
+
+    expect(slotShapeIncompatibility('tileset', { width: 64, height: 32 }, 'tileset')).toBeNull();
+    expect(slotShapeIncompatibility('tileset', { width: 48, height: 64 }, 'tileset')).toBe(
+      'Necesita un tileset PNG de 64×32 px.',
+    );
+    expect(slotShapeIncompatibility('spritesheet', { width: 48, height: 64 }, 'playerSprite')).toBeNull();
+    expect(slotShapeIncompatibility('spritesheet', { width: 64, height: 32 }, 'playerSprite')).toBe(
+      'Necesita un spritesheet PNG de 48×64 px.',
+    );
+    expect(slotShapeIncompatibility('tileset', { width: 64, height: 32 }, 'playerSprite')).toBe(
+      'Necesita un spritesheet de la categoría Personajes.',
+    );
+    expect(slotShapeIncompatibility('tileset', { width: 48, height: 64 }, 'music')).toBe(
+      'Necesita un recurso de audio.',
+    );
 
     for (const item of items) {
       if (item.category === 'audio') expect(isCompatibleWithSlot(item, 'music')).toBe(true);

@@ -1966,10 +1966,11 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
   }
 
   .topbar {
-    padding: 5px 8px;
-    gap: 6px;
+    padding: 4px 6px;
+    gap: 4px;
     flex-wrap: nowrap;
     flex: none;
+    overflow: hidden;
   }
 
   .brand,
@@ -1977,19 +1978,44 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
     display: none;
   }
 
+  .view-tabs {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 2px;
+    padding: 2px;
+  }
+
+  .view-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
   .workspace-panel-toggles {
     display: flex;
+    flex: none;
+    gap: 3px;
+  }
+
+  .panel-visibility {
+    padding: 4px 6px;
+    min-height: 28px;
+    font-size: 0.66rem;
   }
 
   .tab {
-    padding: 6px 10px;
-    min-height: 32px;
-    font-size: 0.78rem;
+    padding: 5px 8px;
+    min-height: 30px;
+    font-size: 0.74rem;
+  }
+
+  .toolbar {
+    gap: 4px;
+    flex: none;
   }
 
   .btn {
-    padding: 6px 10px;
-    font-size: 0.78rem;
+    padding: 5px 8px;
+    font-size: 0.74rem;
   }
 
   .workspace {
@@ -2223,5 +2249,257 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
 @media (min-width: 1024px) and (max-width: 1250px) {
   .workspace {
     grid-template-columns: 200px minmax(0, 1fr) 260px;
+  }
+}
+
+/* ==========================================================================
+   Fase 4 — Editor de pixel art
+   ========================================================================== */
+
+.pixel-view {
+  min-width: 0;
+}
+
+.px-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.px-source-row {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.px-source-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.px-source-select {
+  min-width: 0;
+}
+
+.px-dirty {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #0f1722;
+  white-space: nowrap;
+}
+
+.px-dirty.is-dirty {
+  color: #ffe0a3;
+  border-color: rgba(255, 207, 77, 0.4);
+  background: rgba(255, 207, 77, 0.1);
+}
+
+.px-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .px-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 320px);
+    align-items: start;
+  }
+}
+
+.px-canvas-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.px-tools {
+  margin: 0;
+}
+
+.px-tool {
+  min-height: 38px;
+}
+
+.px-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.px-option-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.px-brush-select {
+  width: auto;
+  min-width: 68px;
+  padding: 6px 8px;
+  font-size: 0.8rem;
+}
+
+.px-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.px-zoom-label {
+  min-width: 42px;
+  text-align: center;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.px-history {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.px-canvas-scroll {
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #070b10;
+  padding: 8px;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  justify-content: flex-start;
+  align-items: flex-start;
+}
+
+.px-canvas {
+  display: block;
+  flex: none;
+  /* margin auto centra el lienzo si cabe y evita recortar el borde si no cabe. */
+  margin: auto;
+  touch-action: none;
+  cursor: crosshair;
+  image-rendering: pixelated;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+.px-canvas[data-tool='pan'] {
+  cursor: grab;
+}
+
+.px-tool-hint {
+  min-height: 2.2em;
+}
+
+.px-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.px-color-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.px-color-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.px-color-input {
+  width: 52px;
+  height: 38px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #0b121b;
+  cursor: pointer;
+}
+
+.px-palette {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(28px, 1fr));
+  gap: 5px;
+}
+
+.px-swatch {
+  appearance: none;
+  width: 100%;
+  aspect-ratio: 1;
+  min-height: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 0;
+  touch-action: manipulation;
+}
+
+.px-swatch.is-active {
+  outline: 2px solid #6ea8ff;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 3px rgba(76, 141, 255, 0.3);
+}
+
+.px-form {
+  gap: 9px;
+}
+
+.px-save {
+  align-self: flex-start;
+}
+
+.px-status {
+  margin-top: 0;
+}
+
+.px-side .ed-sep {
+  margin: 0;
+}
+
+.btn:disabled,
+.chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 599px) {
+  .px-canvas-scroll {
+    max-height: 56vh;
+  }
+}
+
+@media (min-width: 600px) and (max-width: 1023px) {
+  .px-canvas-scroll {
+    max-height: 40vh;
+  }
+}
+
+@media (max-width: 599px) {
+  .view-tabs {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .view-tabs::-webkit-scrollbar {
+    display: none;
   }
 }

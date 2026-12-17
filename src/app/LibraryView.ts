@@ -72,6 +72,8 @@ export interface LibraryViewOptions {
   readonly applyOverrides: (overrides: ProjectOverrides) => Promise<{ ok: boolean; message: string }>;
   /** Aviso tras importar o eliminar un recurso (p. ej. para refrescar paneles del shell). */
   readonly onLibraryChange?: (message: string) => void;
+  /** Abre un recurso PNG en el editor de pixel art (pestana Pixel). */
+  readonly onEditInEditor?: (itemId: string) => void;
 }
 
 type Child = Node | string | null | undefined | false;
@@ -237,6 +239,19 @@ export class LibraryView {
   /** La biblioteca pasa a estar visible. */
   onShow(): void {
     if (this.mode === 'list') this.renderList();
+  }
+
+  /** Refresca la vista tras cambios hechos desde otro editor (p. ej. pixel art). */
+  refresh(): void {
+    if (this.mode === 'list') {
+      this.renderList();
+      return;
+    }
+    if (this.mode === 'detail' && this.selectedId) {
+      const item = this.options.service.findItem(this.selectedId);
+      if (item) this.renderDetail(item, null);
+      else this.backToList();
+    }
   }
 
   /** La biblioteca deja de estar visible: detener la reproduccion de vista previa. */
@@ -596,6 +611,7 @@ export class LibraryView {
         tagsRow,
         meta,
         favButton,
+        this.createEditButton(item),
         this.createUseSection(item),
         this.createDeleteButton(item),
       ),
@@ -643,6 +659,19 @@ export class LibraryView {
       el('span', { class: 'lib-audio-hint', text: 'Vista previa de audio' }),
       playButton,
     );
+  }
+
+  private createEditButton(item: LibraryItem): HTMLElement | null {
+    if (item.format !== 'png' || !this.options.onEditInEditor) return null;
+    const button = el('button', {
+      class: 'btn btn-small lib-edit-pixel',
+      text: 'Abrir en editor de pixel art',
+      attrs: { type: 'button' },
+    });
+    button.addEventListener('click', () => {
+      this.options.onEditInEditor?.(item.id);
+    });
+    return button;
   }
 
   private createUseSection(item: LibraryItem): HTMLElement {

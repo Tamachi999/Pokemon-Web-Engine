@@ -38,24 +38,40 @@ export const SLOT_REQUIREMENTS: Readonly<Record<ProjectSlot, string>> = {
   tileset: 'Tileset PNG de 64×32 (8 tiles de 16×16 en cuadrícula 4×2).',
 };
 
-/** Motivo por el que un recurso no sirve para una ranura, o null si es compatible. */
-export function slotIncompatibility(item: LibraryItem, slot: ProjectSlot): string | null {
-  const category: ResourceCategory = item.category;
+export interface SlotShape {
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Motivo por el que una categoría y tamaño no sirven para una ranura, o null
+ * si son compatibles. Se usa tanto al elegir un recurso como al editar su PNG.
+ */
+export function slotShapeIncompatibility(
+  category: ResourceCategory,
+  dimensions: SlotShape | undefined,
+  slot: ProjectSlot,
+): string | null {
   if (slot === 'music') {
     return category === 'audio' ? null : 'Necesita un recurso de audio.';
   }
   if (slot === 'playerSprite') {
     if (category !== 'spritesheet') return 'Necesita un spritesheet de la categoría Personajes.';
-    if (item.dimensions?.width !== 48 || item.dimensions?.height !== 64) {
+    if (dimensions?.width !== 48 || dimensions?.height !== 64) {
       return 'Necesita un spritesheet PNG de 48×64 px.';
     }
     return null;
   }
   if (category !== 'tileset') return 'Necesita un recurso de la categoría Tilesets.';
-  if (item.dimensions?.width !== 64 || item.dimensions?.height !== 32) {
+  if (dimensions?.width !== 64 || dimensions?.height !== 32) {
     return 'Necesita un tileset PNG de 64×32 px.';
   }
   return null;
+}
+
+/** Motivo por el que un recurso no sirve para una ranura, o null si es compatible. */
+export function slotIncompatibility(item: LibraryItem, slot: ProjectSlot): string | null {
+  return slotShapeIncompatibility(item.category, item.dimensions, slot);
 }
 
 export function isCompatibleWithSlot(item: LibraryItem, slot: ProjectSlot): boolean {

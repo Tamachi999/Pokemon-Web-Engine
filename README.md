@@ -8,13 +8,15 @@ Entorno web de desarrollo de videojuegos RPG 2D, basado en Phaser 4 y orientado 
 - **Fase 1 — Núcleo funcional:** implementada (prototipo jugable). Pendiente de confirmación visual en navegador real; ver `docs/DEVELOPMENT_LOG.md`.
 - **Fase 2 — Biblioteca:** implementada (búsqueda, filtros, miniaturas, carga bajo demanda, importación de PNG y audio con metadatos, uso de recursos en el proyecto). Pendiente de comprobación manual en el móvil; ver `docs/TESTING.md`.
 - **Fase 3 — Editor de mapas:** implementada (cuadrícula y zoom, capas, pintar/borrar, selección y copiar/pegar, colisiones, NPC/carteles/inicio, conexiones entre mapas, guardado en IndexedDB y vista previa con Phaser). Pendiente de comprobación manual en el móvil; ver `docs/TESTING.md`.
-- **Fase 4 — Editores gráficos y audio:** en progreso. Espacio de trabajo tipo Unity base implementado (paneles Jerarquía, Viewport, Inspector y Recursos/Consola en escritorio; cajones en móvil); faltan los editores de pixel art, sprites, animaciones, tilesets y audio.
+- **Fase 4 — Editores gráficos y audio:** en progreso. Espacio de trabajo tipo Unity base y editor de pixel art base implementados (pincel, borrador, relleno, línea, rectángulo, cuentagotas, paleta, simetría, zoom, cuadrícula, deshacer/rehacer, lienzos 64×32/48×64, apertura de PNG de la biblioteca y guardado como recurso nuevo o actualización de importados); faltan selección, capas, exportación a archivo y los editores de sprites, animaciones, tilesets y audio. Pendiente de verificación manual en móvil; ver `docs/TESTING.md`.
 
 Incluye: aplicación web oscura, Phaser 4.3.0 integrado, mapa de tiles 20x15, personaje animado en cuatro direcciones, movimiento con WASD/flechas, colisiones, cámara con seguimiento, NPC interactivo (Guía Bruno), cartel, música en bucle, efectos de sonido y guardado local versionado.
 
 El **Editor de mapas** (pestaña **Mapa**) permite crear y editar mapas visualmente sobre un lienzo táctil: cuadrícula con zoom, capas, pincel/borrador de tiles, selección con copiar/pegar, edición de tiles sólidos del tileset, NPC y carteles con diálogo, aparición del jugador, conexiones entre mapas (borde de salida, mapa y casilla de destino) y mapas nuevos con tamaño configurable. El proyecto editado se guarda en IndexedDB (formato v2 con migración desde v1; respaldo en memoria si IndexedDB no está disponible) y al recargar se reabre el último proyecto guardado. **Guardar** aplica el proyecto al juego (reiniciando la partida guardada) y **Probar mapa** lo guarda y abre Phaser en el mapa seleccionado. El motor ejecuta todas las capas del mapa con colisiones y permite cruzar conexiones caminando hacia el borde correspondiente.
 
 La **Biblioteca** (pestaña superior) permite explorar los recursos incluidos con miniaturas, buscar y filtrar por categoría, etiqueta o favoritos, previsualizar imágenes/audio bajo demanda e importar archivos propios PNG (≤ 1024×1024 px y 2 MB; spritesheets 48×64 y tilesets 64×32 son usables en el juego) o audio WAV, MP3, OGG/Opus, M4A o FLAC (≤ 120 s y 24 MB), con detección de duplicados por SHA-256. Los recursos importados se guardan en IndexedDB en el propio navegador (con respaldo en memoria si no está disponible) y pueden aplicarse al proyecto como música, sprite del protagonista o tileset del mapa; "Restaurar proyecto original" elimina esos ajustes.
+
+El **editor de pixel art** (pestaña **Pixel**) permite crear un tileset 64×32 o un spritesheet 48×64, o abrir cualquier PNG de la biblioteca de hasta 512 px por lado (los incluidos como copia y los importados para editarlos directamente). Incluye lápiz, pincel de 1–4 px, borrador, relleno, cuentagotas, línea, rectángulo, paleta y selector de color, cuadrícula, zoom con herramienta Mover, simetría horizontal/vertical y deshacer/rehacer. Al guardar se crea un recurso PNG importado o se actualiza el importado existente en la biblioteca; después se aplica al juego desde el detalle del recurso. El detalle de cualquier PNG de la biblioteca tiene el botón «Abrir en editor de pixel art».
 
 ## Requisitos
 
@@ -50,7 +52,8 @@ En ambos casos:
 - **Reiniciar**: borra el guardado y devuelve al punto de inicio.
 - **Espacio de trabajo (Fase 4):** paneles acoplados tipo Unity: **Jerarquía** (mapas; toca uno para abrirlo en el editor), **Viewport** (Jugar / Mapa / Biblioteca), **Inspector** (contexto del mapa, estado del juego o ajustes de biblioteca) y **Recursos y consola** (recursos del proyecto disponibles/faltantes y registro de mensajes). Se ven a la vez en escritorio (≥ 1024 px) y en móvil en horizontal o tablet (600–1023 px); en vertical (< 600 px) se abren como cajones desde el dock inferior Jerarquía / Inspector / Consola.
 - Pestaña **Mapa**: editor visual de mapas (herramientas Pincel, Borrar, Seleccionar, Pegar, NPC, Cartel, Inicio, Colisiones y Mover vista). Mientras está abierta, el personaje no responde al teclado ni al táctil.
-- Pestaña **Biblioteca**: busca, filtra, marca favoritos, previsualiza, importa recursos y aplica música/sprite/tileset al proyecto. Mientras está abierta, el personaje no responde al teclado.
+- Pestaña **Biblioteca**: busca, filtra, marca favoritos, previsualiza, importa recursos, abre PNG en el editor de pixel art y aplica música/sprite/tileset al proyecto. Mientras está abierta, el personaje no responde al teclado.
+- Pestaña **Pixel**: editor de pixel art táctil; el Inspector muestra herramienta, color, zoom y estado del lienzo. Al guardar se actualiza la biblioteca y, si el recurso está en uso, el juego se reinicia conservando la posición.
 
 La música se activa tras la primera pulsación de tecla o toque, por la política de autoplay de los navegadores.
 
@@ -68,8 +71,8 @@ La música se activa tras la primera pulsación de tecla o toque, por la políti
 ## Estructura
 
 ```text
-src/app/        interfaz (shell, pestañas, diálogos, editor de mapas, biblioteca); no importa Phaser
-src/editor/     operaciones puras e inmutables del editor de mapas
+src/app/        interfaz (shell, pestañas, diálogos, editores de mapas y pixel art, biblioteca); no importa Phaser
+src/editor/     operaciones puras del editor de mapas, editor de pixel art y codificador PNG
 src/engine/     adaptador Phaser 4, resolución de recursos y escena RPG (multicapa y conexiones)
 src/library/    catálogo, búsqueda/filtros, SHA-256, importación, almacenes y servicio de biblioteca
 src/projects/   modelo de proyecto v2, validador/migración, almacén en memoria, conexiones, ejemplo y ajustes (overrides)

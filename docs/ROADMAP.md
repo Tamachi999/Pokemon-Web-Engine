@@ -62,7 +62,7 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 
 ## Fase 4 — Editores gráficos y audio
 - [x] Rediseño de interfaz tipo Unity (D-016): paneles Jerarquía/Viewport/Inspector/Recursos-Console en escritorio y cajones en móvil. (`StudioApp.ts`, `styles.css`; Jerarquía navega mapas, Inspector muestra contexto/estado y Recursos/Consola lista recursos del proyecto y registro de mensajes; `MapEditorView` expone contexto y `selectMapById`, `LibraryView` avisa de importados/eliminados)
-- [ ] Editor de pixel art.
+- [x] Editor de pixel art (base, D-017): lápiz, pincel 1–4 px, borrador, relleno, cuentagotas, línea, rectángulo (contorno), paleta/color, cuadrícula, zoom 1–24×, simetría ↔/↕, mover vista, deshacer/rehacer (50 pasos), lienzos nuevos 64×32 y 48×64, apertura de PNG de la biblioteca y guardado como recurso nuevo o actualización de uno importado; selección, capas y exportación a archivo quedan pendientes.
 - [ ] Editor de sprites.
 - [ ] Editor de animaciones.
 - [ ] Editor de tilesets.
@@ -71,7 +71,7 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 - [ ] Deshacer/rehacer donde corresponda.
 
 **Aceptación:** crear o modificar un recurso, guardarlo en la biblioteca y usarlo en el juego.  
-**Estado:** EN PROGRESO (2026-12-16). Completado el espacio de trabajo tipo Unity base (D-016); evidencia: `npm run typecheck` sin errores, `npm test` 12 archivos / 139 pruebas en verde, `npm run build` correcto y servidor Vite (200). **Verificación manual pendiente** del nuevo layout (escritorio ≥1024 px y cajones en móvil) y del resto de editores de la fase.
+**Estado:** EN PROGRESO (2026-12-17). Completados el espacio de trabajo tipo Unity base (D-016) y la base del editor de pixel art (D-017); evidencia: `npm run typecheck` sin errores, `npm test` 13 archivos / 158 pruebas en verde, `npm run build` correcto y servidor Vite (200). **Verificación manual pendiente** del layout (escritorio ≥1024 px, horizontal 600–1023 px y cajones en móvil) y del editor de pixel art en el navegador/móvil, además de los editores de sprites, animaciones, tilesets, audio e importación/exportación.
 
 ## Fase 5 — Sistemas RPG
 - [ ] Modelo de criaturas.
