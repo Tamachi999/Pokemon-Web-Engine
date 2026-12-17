@@ -83,6 +83,11 @@ const APP_TEMPLATE = `
         <button type="button" class="tab" data-view="map" role="tab" aria-selected="false">Mapa</button>
         <button type="button" class="tab" data-view="library" role="tab" aria-selected="false">Biblioteca</button>
       </nav>
+      <div class="workspace-panel-toggles" role="group" aria-label="Mostrar u ocultar paneles">
+        <button type="button" class="panel-visibility is-active" data-panel-visibility="hierarchy" aria-pressed="true">Jerarquía</button>
+        <button type="button" class="panel-visibility is-active" data-panel-visibility="inspector" aria-pressed="true">Inspector</button>
+        <button type="button" class="panel-visibility is-active" data-panel-visibility="console" aria-pressed="true">Consola</button>
+      </div>
       <div class="toolbar" data-role="game-toolbar">
         <button type="button" class="btn btn-primary" data-action="save">Guardar</button>
         <button type="button" class="btn" data-action="reset">Reiniciar</button>
@@ -193,6 +198,12 @@ export class StudioApp {
   private drawerBackdrop!: HTMLDivElement;
   private panelToggles: HTMLButtonElement[] = [];
   private panelCloseButtons: HTMLButtonElement[] = [];
+  private panelVisibilityButtons: HTMLButtonElement[] = [];
+  private readonly hiddenPanels: Record<DrawerPanel, boolean> = {
+    hierarchy: false,
+    inspector: false,
+    console: false,
+  };
   private openDrawer: DrawerPanel | null = null;
   private consoleTab: ConsoleTab = 'resources';
   private readonly logEntries: LogEntry[] = [];
@@ -227,6 +238,9 @@ export class StudioApp {
     this.drawerBackdrop = this.mustQuery<HTMLDivElement>('[data-role="drawer-backdrop"]');
     this.panelToggles = [...this.root.querySelectorAll<HTMLButtonElement>('[data-panel-toggle]')];
     this.panelCloseButtons = [...this.root.querySelectorAll<HTMLButtonElement>('[data-panel-close]')];
+    this.panelVisibilityButtons = [
+      ...this.root.querySelectorAll<HTMLButtonElement>('[data-panel-visibility]'),
+    ];
     this.gameContainer = this.mustQuery<HTMLDivElement>('[data-role="game"]');
     this.dirButtons = [...this.root.querySelectorAll<HTMLButtonElement>('[data-dir]')];
     this.dialogue = this.mustQuery<HTMLDivElement>('[data-role="dialogue"]');
@@ -661,6 +675,12 @@ export class StudioApp {
     for (const button of this.panelCloseButtons) {
       button.addEventListener('click', () => this.closeDrawer());
     }
+    for (const button of this.panelVisibilityButtons) {
+      button.addEventListener('click', () => {
+        const panel = button.dataset.panelVisibility;
+        if (isDrawerPanel(panel)) this.togglePanelVisibility(panel);
+      });
+    }
     this.drawerBackdrop.addEventListener('click', () => this.closeDrawer());
     window.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && this.openDrawer !== null) this.closeDrawer();
@@ -679,6 +699,25 @@ export class StudioApp {
     if (this.openDrawer === null) return;
     this.openDrawer = null;
     this.renderDrawerState();
+  }
+
+  private togglePanelVisibility(panel: DrawerPanel): void {
+    this.hiddenPanels[panel] = !this.hiddenPanels[panel];
+    this.renderPanelVisibilityState();
+  }
+
+  private renderPanelVisibilityState(): void {
+    for (const panel of ['hierarchy', 'inspector', 'console'] as const) {
+      const hidden = this.hiddenPanels[panel];
+      this.studioEl.classList.toggle(`is-hide-${panel}`, hidden);
+    }
+    for (const button of this.panelVisibilityButtons) {
+      const panel = button.dataset.panelVisibility;
+      if (!isDrawerPanel(panel)) continue;
+      const visible = !this.hiddenPanels[panel];
+      button.classList.toggle('is-active', visible);
+      button.setAttribute('aria-pressed', String(visible));
+    }
   }
 
   private renderDrawerState(): void {

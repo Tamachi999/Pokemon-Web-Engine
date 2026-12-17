@@ -1630,6 +1630,34 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
   color: #06121f;
 }
 
+.workspace-panel-toggles {
+  display: none;
+  gap: 4px;
+  flex: none;
+}
+
+.panel-visibility {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: #0b121b;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 700;
+  min-height: 30px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.panel-visibility.is-active {
+  color: #d6e6ff;
+  border-color: #4a6a94;
+  background: rgba(76, 141, 255, 0.14);
+}
+
 .panel {
   display: none;
   flex-direction: column;
@@ -1939,17 +1967,18 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
 
   .topbar {
     padding: 5px 8px;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: nowrap;
     flex: none;
   }
 
+  .brand,
   .badge {
     display: none;
   }
 
-  .brand-name {
-    font-size: 0.9rem;
+  .workspace-panel-toggles {
+    display: flex;
   }
 
   .tab {
@@ -1964,15 +1993,37 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
   }
 
   .workspace {
+    --hier-w: clamp(132px, 16.5vw, 190px);
+    --insp-w: clamp(150px, 21vw, 230px);
+    --console-h: clamp(84px, 22vh, 126px);
     flex: 1;
     min-height: 0;
     display: grid;
     gap: 6px;
-    grid-template-columns: clamp(140px, 18vw, 190px) minmax(0, 1fr) clamp(160px, 23vw, 230px);
-    grid-template-rows: minmax(0, 1fr) clamp(92px, 24vh, 130px);
+    grid-template-columns: var(--hier-w) minmax(0, 1fr) var(--insp-w);
+    grid-template-rows: minmax(0, 1fr) var(--console-h);
     grid-template-areas:
       'hierarchy viewport inspector'
       'console console console';
+  }
+
+  .studio.is-hide-hierarchy .workspace {
+    --hier-w: 0px;
+  }
+
+  .studio.is-hide-inspector .workspace {
+    --insp-w: 0px;
+  }
+
+  .studio.is-hide-console .workspace {
+    --console-h: 0px;
+    row-gap: 0;
+  }
+
+  .studio.is-hide-hierarchy .panel-hierarchy,
+  .studio.is-hide-inspector .panel-inspector,
+  .studio.is-hide-console .panel-console {
+    display: none;
   }
 
   .workspace-mobile-bar,
@@ -2019,6 +2070,94 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
 
   .ws-console-body {
     overflow: auto;
+  }
+
+  /* Jugar en horizontal: marco del juego y controles en dos columnas. */
+  .game-view {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: start;
+  }
+
+  .game-view .game-frame {
+    grid-column: 1;
+  }
+
+  .game-view .touch-controls {
+    grid-column: 2;
+    flex-direction: column;
+    justify-content: center;
+    align-self: stretch;
+    gap: 8px;
+    padding: 6px;
+  }
+
+  .game-view .help {
+    display: none;
+  }
+
+  .dpad {
+    grid-template-columns: repeat(3, 44px);
+    grid-template-rows: repeat(3, 44px);
+    gap: 4px;
+  }
+
+  .btn-interact {
+    width: 64px;
+    height: 64px;
+  }
+
+  /* El editor dispone de más alto útil en horizontal. */
+  .ed-canvas-scroll {
+    max-height: 42vh;
+  }
+}
+
+@media (min-width: 600px) and (max-width: 1023px) and (max-height: 480px) {
+  .studio {
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .topbar {
+    padding: 3px 6px;
+  }
+
+  .workspace {
+    --console-h: clamp(76px, 24vh, 96px);
+    gap: 4px;
+  }
+
+  .panel-head {
+    padding: 4px 7px;
+  }
+
+  .panel-body {
+    padding: 6px;
+  }
+
+  .panel-title {
+    font-size: 0.7rem;
+  }
+
+  .dpad {
+    grid-template-columns: repeat(3, 38px);
+    grid-template-rows: repeat(3, 38px);
+    gap: 3px;
+  }
+
+  .btn-interact {
+    width: 54px;
+    height: 54px;
+  }
+
+  .btn-interact-key {
+    font-size: 1rem;
+  }
+
+  .btn-interact small {
+    font-size: 0.52rem;
   }
 }
 
