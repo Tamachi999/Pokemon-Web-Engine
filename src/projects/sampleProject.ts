@@ -116,6 +116,7 @@ export function createStarterMap(): ProjectMap {
         text: 'Casa del laboratorio. El interior se añadirá en una fase posterior.',
       },
     ],
+    connections: [],
     playerSpawn: { tileX: 11, tileY: 11, direction: 'up' },
   };
 }

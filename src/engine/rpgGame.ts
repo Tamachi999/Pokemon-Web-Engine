@@ -19,6 +19,8 @@ export interface RpgGameOptions {
   readonly resolveResource?: ResourceResolver;
   /** Estado inicial del control del personaje (false si el juego arranca en segundo plano). */
   readonly inputEnabled?: boolean;
+  /** Mapa con el que arrancar (vista previa del editor); por defecto el guardado o el inicial. */
+  readonly startMapId?: string;
 }
 
 export interface RpgGameHandle {
@@ -61,6 +63,7 @@ export function createRpgGame(options: RpgGameOptions): RpgGameHandle {
         save: options.save,
         resolveResource: options.resolveResource ?? builtinResourceResolver,
         inputEnabled: options.inputEnabled ?? true,
+        ...(options.startMapId !== undefined ? { startMapId: options.startMapId } : {}),
       }),
     ],
   };

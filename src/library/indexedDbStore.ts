@@ -1,41 +1,30 @@
 // Almacen persistente de la biblioteca sobre IndexedDB (sin dependencias).
-// Base de datos "pokemon-rpg-studio" v1 con dos almacenes:
+// Base de datos "pokemon-rpg-studio" v2 con almacenes:
 //   - resources: recursos importados (metadatos + Blob), clave "id".
 //   - project-overrides: ajustes de proyecto (musica/sprite/tileset), clave "projectId".
+//   - projects: proyectos editados (lo usa IndexedDbProjectStore), clave "projectId".
 // Todo dato leido se valida antes de usarse.
 
 import { parseProjectOverrides, type ProjectOverrides } from '../projects/overrides';
+import {
+  PROJECT_OVERRIDES_STORE,
+  RESOURCES_STORE,
+  isIndexedDbAvailable,
+  openStudioDatabase,
+  requestToPromise,
+  transactionDone,
+} from '../storage/studioDb';
 import { parseImportedRecord } from './importResource';
 import type { ImportedResourceRecord } from './model';
 import type { LibraryStore } from './stores';
 
-export const LIBRARY_DB_NAME = 'pokemon-rpg-studio';
-export const LIBRARY_DB_VERSION = 1;
-export const RESOURCES_STORE = 'resources';
-export const PROJECT_OVERRIDES_STORE = 'project-overrides';
-
-function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('Error de IndexedDB'));
-  });
-}
-
-function transactionDone(transaction: IDBTransaction): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? new Error('Error de IndexedDB'));
-    transaction.onabort = () => reject(transaction.error ?? new Error('Transaccion cancelada'));
-  });
-}
-
-export function isIndexedDbAvailable(): boolean {
-  try {
-    return typeof indexedDB !== 'undefined' && indexedDB !== null;
-  } catch {
-    return false;
-  }
-}
+export {
+  STUDIO_DB_NAME as LIBRARY_DB_NAME,
+  STUDIO_DB_VERSION as LIBRARY_DB_VERSION,
+  RESOURCES_STORE,
+  PROJECT_OVERRIDES_STORE,
+} from '../storage/studioDb';
+export { isIndexedDbAvailable };
 
 interface StoredProjectOverrides {
   readonly projectId: string;
@@ -50,21 +39,7 @@ export class IndexedDbLibraryStore implements LibraryStore {
 
   private open(): Promise<IDBDatabase> {
     if (!this.dbPromise) {
-      this.dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-        const request = this.factory.open(LIBRARY_DB_NAME, LIBRARY_DB_VERSION);
-        request.onupgradeneeded = () => {
-          const db = request.result;
-          if (!db.objectStoreNames.contains(RESOURCES_STORE)) {
-            db.createObjectStore(RESOURCES_STORE, { keyPath: 'id' });
-          }
-          if (!db.objectStoreNames.contains(PROJECT_OVERRIDES_STORE)) {
-            db.createObjectStore(PROJECT_OVERRIDES_STORE, { keyPath: 'projectId' });
-          }
-        };
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error ?? new Error('No se pudo abrir IndexedDB'));
-        request.onblocked = () => reject(new Error('IndexedDB está bloqueada por otra pestaña'));
-      });
+      this.dbPromise = openStudioDatabase(this.factory);
       // Si la apertura falla, permitir reintentos posteriores.
       this.dbPromise.catch(() => {
         this.dbPromise = null;

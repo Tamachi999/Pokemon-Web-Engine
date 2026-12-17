@@ -14,14 +14,18 @@ import {
   isEmptyOverrides,
   type ProjectOverrides,
 } from '../projects/overrides';
+import { MemoryProjectStore, type ProjectStore } from '../projects/projectStore';
 import { createSampleProject } from '../projects/sampleProject';
+import { validateProject, type KnownProjectResource } from '../projects/validate';
 import { Emitter } from '../shared/emitter';
 import { isDirection, type Direction } from '../shared/grid';
 import { createSave, type GameSave } from '../storage/saveCodec';
 import { SaveStore, getBrowserStorage, type KeyValueStorage } from '../storage/saveStore';
+import { IndexedDbProjectStore } from '../storage/indexedDbProjectStore';
 import { LibraryView } from './LibraryView';
+import { MapEditorView } from './MapEditorView';
 
-type StudioView = 'game' | 'library';
+type StudioView = 'game' | 'map' | 'library';
 
 const APP_TEMPLATE = `
   <div class="studio">
@@ -29,10 +33,11 @@ const APP_TEMPLATE = `
       <div class="brand">
         <span class="brand-dot" aria-hidden="true"></span>
         <span class="brand-name">Pokémon RPG Studio</span>
-        <span class="badge">Fase 2 · Biblioteca</span>
+        <span class="badge">Fase 3 · Editor de mapas</span>
       </div>
       <nav class="view-tabs" role="tablist" aria-label="Secciones del estudio">
         <button type="button" class="tab is-active" data-view="game" role="tab" aria-selected="true">Jugar</button>
+        <button type="button" class="tab" data-view="map" role="tab" aria-selected="false">Mapa</button>
         <button type="button" class="tab" data-view="library" role="tab" aria-selected="false">Biblioteca</button>
       </nav>
       <div class="toolbar" data-role="game-toolbar">
@@ -68,9 +73,11 @@ const APP_TEMPLATE = `
         <p class="help">
           Toca la cruceta para moverte y <strong>Interactuar</strong> para hablar o examinar ·
           Con teclado: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> y <kbd>E</kbd>/<kbd>Espacio</kbd> ·
-          El guardado se conserva en este navegador · Abre <strong>Biblioteca</strong> para explorar e importar recursos
+          El guardado se conserva en este navegador · Abre <strong>Mapa</strong> para editar el mundo y
+          <strong>Biblioteca</strong> para explorar e importar recursos
         </p>
       </section>
+      <section class="library-view map-view" data-role="map-view" aria-label="Editor de mapas" hidden></section>
       <section class="library-view" data-role="library-view" aria-label="Biblioteca de recursos" hidden></section>
     </main>
   </div>
@@ -88,17 +95,22 @@ async function readPublicAssetBytes(path: string): Promise<Uint8Array | null> {
 
 export class StudioApp {
   private readonly bus = new Emitter<StudioEvents>();
-  private readonly baseProject: Project = createSampleProject();
+  /** Proyecto guardado (o el de ejemplo si no hay ninguno válido); sin ajustes de biblioteca. */
+  private baseProject: Project = createSampleProject();
   private project: Project = this.baseProject;
   private game: RpgGameHandle | null = null;
   private store: SaveStore | null = null;
+  private projectStore: ProjectStore | null = null;
+  private projectStoragePersistent = false;
   private libraryService: LibraryService | null = null;
   private libraryView: LibraryView | null = null;
+  private mapEditorView: MapEditorView | null = null;
   private activeView: StudioView = 'game';
   private suppressReadyToast = false;
   private resetTouchDirections: () => void = () => undefined;
 
   private gameView!: HTMLElement;
+  private mapViewEl!: HTMLElement;
   private libraryViewEl!: HTMLElement;
   private gameToolbar!: HTMLDivElement;
   private viewTabs: HTMLButtonElement[] = [];
@@ -122,6 +134,7 @@ export class StudioApp {
     this.root.innerHTML = APP_TEMPLATE;
 
     this.gameView = this.mustQuery<HTMLElement>('[data-role="game-view"]');
+    this.mapViewEl = this.mustQuery<HTMLElement>('[data-role="map-view"]');
     this.libraryViewEl = this.mustQuery<HTMLElement>('[data-role="library-view"]');
     this.gameToolbar = this.mustQuery<HTMLDivElement>('[data-role="game-toolbar"]');
     this.viewTabs = [...this.root.querySelectorAll<HTMLButtonElement>('[data-view]')];
@@ -148,6 +161,11 @@ export class StudioApp {
       readBuiltinBytes: readPublicAssetBytes,
     });
     await this.libraryService.init();
+
+    // Proyecto editado: se guarda en IndexedDB (almacén "projects"); si no hay
+    // IndexedDB se usa un respaldo en memoria y se avisa en el editor.
+    const loadedProject = await this.loadProjectFromStorage();
+    if (loadedProject) this.baseProject = loadedProject;
     this.project = applyProjectOverrides(this.baseProject, this.libraryService.getOverrides());
 
     this.store = this.storage ? new SaveStore(this.storage, this.project.projectId) : null;
@@ -191,6 +209,26 @@ export class StudioApp {
         'error',
       );
     }
+
+    this.mapEditorView = new MapEditorView(this.mapViewEl, {
+      getBaseProject: () => this.baseProject,
+      getEffectiveProject: (project) =>
+        applyProjectOverrides(project, this.libraryService?.getOverrides() ?? EMPTY_OVERRIDES),
+      getLibraryItems: () => this.libraryService?.items ?? [],
+      saveProject: (project, previewMapId) => this.saveProjectFromEditor(project, previewMapId),
+    });
+    this.mapEditorView.init();
+    if (!this.projectStoragePersistent) {
+      this.mapEditorView.showNotice(
+        'El almacenamiento de proyectos (IndexedDB) no está disponible: los cambios del editor solo durarán esta sesión.',
+      );
+    }
+
+    window.addEventListener('beforeunload', (event) => {
+      if (!this.mapEditorView?.hasUnsavedChanges()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    });
   }
 
   private createLibraryStore(): LibraryStore {
@@ -202,36 +240,116 @@ export class StudioApp {
     }
   }
 
+  private knownResources(): KnownProjectResource[] {
+    const items = this.libraryService?.items ?? [];
+    return items.map((item) => ({
+      id: item.id,
+      category: item.category,
+      ...(item.dimensions ? { dimensions: item.dimensions } : {}),
+    }));
+  }
+
+  private async loadProjectFromStorage(): Promise<Project | null> {
+    if (isIndexedDbAvailable()) {
+      try {
+        this.projectStore = new IndexedDbProjectStore();
+        this.projectStoragePersistent = true;
+      } catch {
+        this.projectStore = null;
+      }
+    }
+    if (!this.projectStore) {
+      this.projectStore = new MemoryProjectStore();
+      this.projectStoragePersistent = false;
+    }
+    try {
+      return await this.projectStore.load(this.baseProject.projectId, this.knownResources());
+    } catch {
+      // Si IndexedDB falla al leer (p. ej. bloqueada), seguir con el proyecto de ejemplo.
+      this.projectStoragePersistent = false;
+      this.projectStore = new MemoryProjectStore();
+      return null;
+    }
+  }
+
+  private async saveProjectFromEditor(
+    project: Project,
+    previewMapId: string | null,
+  ): Promise<{ readonly ok: boolean; readonly message: string }> {
+    const validation = validateProject(project, this.knownResources());
+    if (!validation.ok) {
+      return { ok: false, message: `No se puede guardar: ${validation.errors[0] ?? 'proyecto inválido'}` };
+    }
+    const store = this.projectStore;
+    if (!store) return { ok: false, message: 'El almacenamiento de proyectos todavía no está listo.' };
+    try {
+      await store.save(project);
+    } catch {
+      return { ok: false, message: 'No se pudo guardar el proyecto en este navegador.' };
+    }
+
+    this.baseProject = project;
+    this.project = applyProjectOverrides(project, this.libraryService?.getOverrides() ?? EMPTY_OVERRIDES);
+    // La geometría del mundo puede haber cambiado: se reinicia la partida guardada.
+    this.store?.clear();
+    this.hideDialogue();
+    this.suppressReadyToast = true;
+    this.mountGame(null, previewMapId ?? undefined);
+
+    const testedMap = previewMapId !== null ? project.maps.find((map) => map.id === previewMapId) : undefined;
+    if (previewMapId !== null) {
+      if (this.activeView !== 'game') this.switchView('game');
+      this.showToast(`Probando «${testedMap?.name ?? previewMapId}»`);
+      const persistence = this.projectStoragePersistent
+        ? ''
+        : ' (sin IndexedDB: solo durará esta sesión)';
+      return {
+        ok: true,
+        message: `Proyecto guardado${persistence}. Probando «${testedMap?.name ?? previewMapId}» en la pestaña Jugar.`,
+      };
+    }
+    const persistence = this.projectStoragePersistent ? '' : ' Sin IndexedDB, solo durará esta sesión.';
+    return {
+      ok: true,
+      message: `Proyecto guardado y aplicado al juego. La partida guardada se reinició.${persistence}`,
+    };
+  }
+
   private setupViewTabs(): void {
     for (const tab of this.viewTabs) {
       tab.addEventListener('click', () => {
         const view = tab.dataset.view;
-        if (view === 'game' || view === 'library') this.switchView(view);
+        if (view === 'game' || view === 'map' || view === 'library') this.switchView(view);
       });
     }
   }
 
   private switchView(view: StudioView): void {
     if (view === this.activeView) return;
+    const previous = this.activeView;
     this.activeView = view;
-    const showLibrary = view === 'library';
 
-    this.gameView.hidden = showLibrary;
-    this.libraryViewEl.hidden = !showLibrary;
-    this.gameToolbar.hidden = showLibrary;
+    if (previous === 'library') this.libraryView?.onHide();
+    if (previous === 'map') this.mapEditorView?.onHide();
+
+    this.gameView.hidden = view !== 'game';
+    this.mapViewEl.hidden = view !== 'map';
+    this.libraryViewEl.hidden = view !== 'library';
+    this.gameToolbar.hidden = view !== 'game';
     for (const tab of this.viewTabs) {
       const active = tab.dataset.view === view;
       tab.classList.toggle('is-active', active);
       tab.setAttribute('aria-selected', String(active));
     }
 
-    if (showLibrary) {
+    if (view === 'library') this.libraryView?.onShow();
+    if (view === 'map') this.mapEditorView?.onShow();
+
+    if (view === 'game') {
+      this.game?.setInputEnabled(true);
+    } else {
       this.resetTouchDirections();
       this.game?.setInputEnabled(false);
-      this.libraryView?.onShow();
-    } else {
-      this.libraryView?.onHide();
-      this.game?.setInputEnabled(true);
     }
   }
 
@@ -247,7 +365,7 @@ export class StudioApp {
     };
   }
 
-  private mountGame(save: GameSave | null): void {
+  private mountGame(save: GameSave | null, startMapId?: string): void {
     this.game?.destroy();
     this.game = createRpgGame({
       container: this.gameContainer,
@@ -256,6 +374,7 @@ export class StudioApp {
       bus: this.bus,
       resolveResource: (resourceId) => this.resolveEngineResource(resourceId),
       inputEnabled: this.activeView === 'game',
+      ...(startMapId !== undefined ? { startMapId } : {}),
     });
   }
 
@@ -270,6 +389,7 @@ export class StudioApp {
       return { ok: false, message: 'No se pudo guardar la configuración del proyecto en este navegador.' };
     }
 
+    // Se aplica sobre el proyecto editado guardado (baseProject), no sobre el de ejemplo.
     const nextProject = applyProjectOverrides(this.baseProject, nextOverrides);
     const snapshot = this.game?.getSnapshot() ?? null;
     const save = snapshot ? createSave(this.project.projectId, snapshot, new Date().toISOString()) : null;

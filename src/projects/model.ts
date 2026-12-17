@@ -3,7 +3,7 @@
 
 import type { Direction } from '../shared/grid';
 
-export const PROJECT_FORMAT_VERSION = 1 as const;
+export const PROJECT_FORMAT_VERSION = 2 as const;
 
 export interface TilesetDef {
   readonly id: string;
@@ -52,6 +52,16 @@ export interface MapSign {
   readonly text: string;
 }
 
+/** Transicion al salir del mapa por uno de sus bordes. */
+export interface MapConnection {
+  /** Borde del mapa actual que se cruza al salir. */
+  readonly direction: Direction;
+  readonly targetMapId: string;
+  /** Casilla del mapa de destino donde aparece el jugador. Debe ser transitable. */
+  readonly targetTileX: number;
+  readonly targetTileY: number;
+}
+
 export interface PlayerDef {
   readonly spriteResourceId: string;
   readonly walkAnimations: Readonly<Record<Direction, string>>;
@@ -66,6 +76,7 @@ export interface ProjectMap {
   readonly layers: readonly MapLayer[];
   readonly npcs: readonly MapNpc[];
   readonly signs: readonly MapSign[];
+  readonly connections: readonly MapConnection[];
   readonly playerSpawn: {
     readonly tileX: number;
     readonly tileY: number;

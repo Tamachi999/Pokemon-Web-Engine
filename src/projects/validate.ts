@@ -1,12 +1,29 @@
 // Validacion estricta del modelo de proyecto (datos no confiables: JSON importado o almacenado).
 
-import { RESOURCE_LIBRARY, findResource } from '../assets/library';
-import { DIRECTIONS, isDirection } from '../shared/grid';
+import {
+  RESOURCE_LIBRARY,
+  type ResourceCategory,
+  type ResourceDimensions,
+} from '../assets/library';
+import { DIRECTIONS, isDirection, type Direction } from '../shared/grid';
 import { PROJECT_FORMAT_VERSION, type Project, type ProjectMap } from './model';
 
 export type ValidationResult =
   | { readonly ok: true; readonly project: Project }
   | { readonly ok: false; readonly errors: readonly string[] };
+
+/** Datos de un recurso disponible (incluido o importado) para validar referencias. */
+export interface KnownProjectResource {
+  readonly id: string;
+  readonly category: ResourceCategory;
+  readonly dimensions?: ResourceDimensions;
+}
+
+const DEFAULT_RESOURCES: readonly KnownProjectResource[] = RESOURCE_LIBRARY.map((resource) => ({
+  id: resource.id,
+  category: resource.category,
+  ...(resource.dimensions ? { dimensions: resource.dimensions } : {}),
+}));
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -36,10 +53,10 @@ interface TileIndexLookup {
 
 export function validateProject(
   value: unknown,
-  knownResourceIds: readonly string[] = RESOURCE_LIBRARY.map((resource) => resource.id),
+  knownResources: readonly KnownProjectResource[] = DEFAULT_RESOURCES,
 ): ValidationResult {
   const errors: string[] = [];
-  const known = new Set(knownResourceIds);
+  const known = new Map(knownResources.map((resource) => [resource.id, resource]));
 
   if (!isRecord(value)) {
     return { ok: false, errors: ['El proyecto debe ser un objeto JSON.'] };
@@ -75,13 +92,16 @@ export function validateProject(
     if (!declaredResources.has(resourceId)) {
       errors.push(`${context}: el recurso "${resourceId}" no esta declarado en resources.`);
     }
-    const resource = findResource(resourceId);
+    const resource = known.get(resourceId);
     if (!resource) {
       errors.push(`${context}: el recurso "${resourceId}" no existe en la biblioteca.`);
       return null;
     }
     return resource.category;
   };
+
+  const resourceById = (resourceId: unknown): KnownProjectResource | undefined =>
+    isNonEmptyString(resourceId) ? known.get(resourceId) : undefined;
 
   // Configuracion del juego
   if (!isRecord(value.game)) {
@@ -135,7 +155,7 @@ export function validateProject(
       const category = requireDeclared(rawTileset.resourceId, context);
       if (category !== null && category !== 'tileset') errors.push(`${context}.resourceId debe ser un tileset.`);
 
-      const resource = isNonEmptyString(rawTileset.resourceId) ? findResource(rawTileset.resourceId) : undefined;
+      const resource = resourceById(rawTileset.resourceId);
       if (
         resource?.dimensions &&
         isPositiveInt(rawTileset.columns) &&
@@ -195,7 +215,7 @@ export function validateProject(
         animationKeys.add(rawAnimation.key);
       }
       const category = requireDeclared(rawAnimation.resourceId, context);
-      const resource = isNonEmptyString(rawAnimation.resourceId) ? findResource(rawAnimation.resourceId) : undefined;
+      const resource = resourceById(rawAnimation.resourceId);
       if (category !== null && category !== 'spritesheet') {
         errors.push(`${context}.resourceId debe ser un spritesheet.`);
       }
@@ -229,18 +249,44 @@ export function validateProject(
   }
 
   // Mapas
-  const mapIds = new Set<string>();
+  const mapInfos = new Map<string, MapInfo>();
   if (!Array.isArray(value.maps) || value.maps.length === 0) {
     errors.push('maps debe contener al menos un mapa.');
   } else {
-    value.maps.forEach((rawMap, index) => validateMap(rawMap, `maps[${index}]`, errors, (mapId) => {
-      if (mapIds.has(mapId)) errors.push(`maps[${index}].id duplicado: "${mapId}".`);
-      mapIds.add(mapId);
-    }, tilesets, requireDeclared));
+    value.maps.forEach((rawMap, index) => {
+      const info = validateMap(rawMap, `maps[${index}]`, errors, tilesets, requireDeclared, resourceById);
+      if (!info) return;
+      if (mapInfos.has(info.id)) errors.push(`maps[${index}].id duplicado: "${info.id}".`);
+      else mapInfos.set(info.id, info);
+    });
   }
 
-  if (isNonEmptyString(value.startMapId) && !mapIds.has(value.startMapId)) {
+  if (isNonEmptyString(value.startMapId) && !mapInfos.has(value.startMapId)) {
     errors.push(`startMapId "${value.startMapId}" no corresponde a ningun mapa.`);
+  }
+
+  // Conexiones entre mapas: el destino debe existir, estar dentro de limites,
+  // ser transitable y no estar ocupado por un NPC o cartel.
+  for (const info of mapInfos.values()) {
+    for (const connection of info.connections) {
+      const target = mapInfos.get(connection.targetMapId);
+      if (!target) {
+        errors.push(`${connection.context}.targetMapId: mapa inexistente "${connection.targetMapId}".`);
+        continue;
+      }
+      const { targetTileX, targetTileY } = connection;
+      if (target.width > 0 && target.height > 0 && (targetTileX >= target.width || targetTileY >= target.height)) {
+        errors.push(`${connection.context}: la casilla de destino esta fuera de los limites del mapa.`);
+        continue;
+      }
+      if (isBlockedIn(target.layers, target.tileset, targetTileX, targetTileY)) {
+        errors.push(`${connection.context}: la casilla de destino (${targetTileX}, ${targetTileY}) esta bloqueada.`);
+        continue;
+      }
+      if (target.occupied.has(`${targetTileX},${targetTileY}`)) {
+        errors.push(`${connection.context}: la casilla de destino (${targetTileX}, ${targetTileY}) esta ocupada por un NPC o cartel.`);
+      }
+    }
   }
 
   // Audio
@@ -262,20 +308,53 @@ export function validateProject(
 
 type RequireDeclared = (resourceId: unknown, context: string) => string | null;
 
+type RawGrid = readonly (readonly unknown[])[];
+
+interface ConnectionCheck {
+  readonly context: string;
+  readonly direction: Direction;
+  readonly targetMapId: string;
+  readonly targetTileX: number;
+  readonly targetTileY: number;
+}
+
+interface MapInfo {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+  readonly tileset?: TileIndexLookup;
+  readonly layers: readonly RawGrid[];
+  readonly occupied: ReadonlySet<string>;
+  readonly connections: readonly ConnectionCheck[];
+}
+
+function isBlockedIn(
+  layers: readonly RawGrid[],
+  tileset: TileIndexLookup | undefined,
+  tileX: number,
+  tileY: number,
+): boolean {
+  if (!tileset || tileset.collides.size === 0) return false;
+  for (const data of layers) {
+    const tile = data[tileY]?.[tileX];
+    if (typeof tile === 'number' && tile !== -1 && tileset.collides.has(tile)) return true;
+  }
+  return false;
+}
+
 function validateMap(
   rawMap: unknown,
   context: string,
   errors: string[],
-  registerId: (mapId: string) => void,
   tilesets: Map<string, TileIndexLookup>,
   requireDeclared: RequireDeclared,
-): void {
+  resourceById: (resourceId: unknown) => KnownProjectResource | undefined,
+): MapInfo | null {
   if (!isRecord(rawMap)) {
     errors.push(`${context} debe ser un objeto.`);
-    return;
+    return null;
   }
   if (!isNonEmptyString(rawMap.id)) errors.push(`${context}.id debe ser un texto no vacio.`);
-  else registerId(rawMap.id);
   if (!isNonEmptyString(rawMap.name)) errors.push(`${context}.name debe ser un texto no vacio.`);
   if (!isPositiveInt(rawMap.width)) errors.push(`${context}.width debe ser un entero positivo.`);
   if (!isPositiveInt(rawMap.height)) errors.push(`${context}.height debe ser un entero positivo.`);
@@ -291,7 +370,8 @@ function validateMap(
   const width = isPositiveInt(rawMap.width) ? rawMap.width : 0;
   const height = isPositiveInt(rawMap.height) ? rawMap.height : 0;
   const tileCount = tileset ? tileset.columns * tileset.rows : 0;
-  let ground: readonly (readonly number[])[] | null = null;
+  const layerIds = new Set<string>();
+  const layers: RawGrid[] = [];
 
   if (!Array.isArray(rawMap.layers) || rawMap.layers.length === 0) {
     errors.push(`${context}.layers debe contener al menos una capa.`);
@@ -302,7 +382,14 @@ function validateMap(
         errors.push(`${layerContext} debe ser un objeto.`);
         return;
       }
-      if (!isNonEmptyString(rawLayer.id)) errors.push(`${layerContext}.id debe ser un texto no vacio.`);
+      if (!isNonEmptyString(rawLayer.id)) {
+        errors.push(`${layerContext}.id debe ser un texto no vacio.`);
+      } else if (layerIds.has(rawLayer.id)) {
+        errors.push(`${layerContext}.id duplicado: "${rawLayer.id}".`);
+      } else {
+        layerIds.add(rawLayer.id);
+      }
+      if (!isNonEmptyString(rawLayer.name)) errors.push(`${layerContext}.name debe ser un texto no vacio.`);
       if (!Array.isArray(rawLayer.data)) {
         errors.push(`${layerContext}.data debe ser una matriz.`);
         return;
@@ -310,9 +397,11 @@ function validateMap(
       if (width > 0 && height > 0 && rawLayer.data.length !== height) {
         errors.push(`${layerContext}.data debe tener ${height} filas (tiene ${rawLayer.data.length}).`);
       }
+      const rows: unknown[][] = [];
       rawLayer.data.forEach((row, rowIndex) => {
         if (!Array.isArray(row)) {
           errors.push(`${layerContext}.data[${rowIndex}] debe ser una fila.`);
+          rows.push([]);
           return;
         }
         if (width > 0 && row.length !== width) {
@@ -327,17 +416,16 @@ function validateMap(
             errors.push(`${layerContext}.data[${rowIndex}][${colIndex}] usa un tile fuera de rango (${tile}).`);
           }
         });
+        rows.push(row);
       });
-      if (layerIndex === 0 && Array.isArray(rawLayer.data)) {
-        ground = rawLayer.data.filter(Array.isArray) as number[][];
-      }
+      layers.push(rows);
     });
   }
 
-  const isBlocked = (tileX: number, tileY: number): boolean => {
-    if (!ground || !tileset) return false;
-    const tile = ground[tileY]?.[tileX];
-    return typeof tile === 'number' && tile !== -1 && tileset.collides.has(tile);
+  const isBlocked = (tileX: number, tileY: number): boolean => isBlockedIn(layers, tileset, tileX, tileY);
+  const occupied = new Set<string>();
+  const occupy = (tileX: unknown, tileY: unknown): void => {
+    if (isNonNegativeInt(tileX) && isNonNegativeInt(tileY)) occupied.add(`${tileX},${tileY}`);
   };
 
   const checkTilePosition = (tileX: unknown, tileY: unknown, label: string, mustBeWalkable: boolean): void => {
@@ -377,12 +465,13 @@ function validateMap(
       if (!isNonEmptyString(rawNpc.id)) errors.push(`${npcContext}.id debe ser un texto no vacio.`);
       if (!isNonEmptyString(rawNpc.name)) errors.push(`${npcContext}.name debe ser un texto no vacio.`);
       checkTilePosition(rawNpc.tileX, rawNpc.tileY, npcContext, false);
+      occupy(rawNpc.tileX, rawNpc.tileY);
       if (!isDirection(rawNpc.direction)) errors.push(`${npcContext}.direction no es una direccion valida.`);
       const category = requireDeclared(rawNpc.spriteResourceId, npcContext);
       if (category !== null && category !== 'spritesheet') {
         errors.push(`${npcContext}.spriteResourceId debe ser un spritesheet.`);
       }
-      const resource = isNonEmptyString(rawNpc.spriteResourceId) ? findResource(rawNpc.spriteResourceId) : undefined;
+      const resource = resourceById(rawNpc.spriteResourceId);
       const frameCount = resource?.dimensions?.frameCount;
       if (!isNonNegativeInt(rawNpc.idleFrame) || (frameCount !== undefined && rawNpc.idleFrame >= frameCount)) {
         errors.push(`${npcContext}.idleFrame fuera de rango.`);
@@ -405,14 +494,94 @@ function validateMap(
       }
       if (!isNonEmptyString(rawSign.id)) errors.push(`${signContext}.id debe ser un texto no vacio.`);
       checkTilePosition(rawSign.tileX, rawSign.tileY, signContext, false);
+      occupy(rawSign.tileX, rawSign.tileY);
       if (!isNonEmptyString(rawSign.text)) errors.push(`${signContext}.text debe ser un texto no vacio.`);
     });
   }
 
+  // Conexiones del mapa (se comprueban del todo al tener todos los mapas)
+  const connections: ConnectionCheck[] = [];
+  if (!Array.isArray(rawMap.connections)) {
+    errors.push(`${context}.connections debe ser una lista.`);
+  } else {
+    const connectionDirections = new Set<string>();
+    rawMap.connections.forEach((rawConnection, connectionIndex) => {
+      const connectionContext = `${context}.connections[${connectionIndex}]`;
+      if (!isRecord(rawConnection)) {
+        errors.push(`${connectionContext} debe ser un objeto.`);
+        return;
+      }
+      const direction = rawConnection.direction;
+      if (!isDirection(direction)) {
+        errors.push(`${connectionContext}.direction no es una direccion valida.`);
+      } else if (connectionDirections.has(direction)) {
+        errors.push(`${connectionContext}.direction duplicada: "${direction}".`);
+      } else {
+        connectionDirections.add(direction);
+      }
+      if (!isNonEmptyString(rawConnection.targetMapId)) {
+        errors.push(`${connectionContext}.targetMapId debe ser un texto no vacio.`);
+      }
+      if (!isNonNegativeInt(rawConnection.targetTileX) || !isNonNegativeInt(rawConnection.targetTileY)) {
+        errors.push(`${connectionContext}: coordenadas de destino invalidas.`);
+        return;
+      }
+      if (
+        isDirection(direction) &&
+        isNonEmptyString(rawConnection.targetMapId) &&
+        isNonNegativeInt(rawConnection.targetTileX) &&
+        isNonNegativeInt(rawConnection.targetTileY)
+      ) {
+        connections.push({
+          context: connectionContext,
+          direction,
+          targetMapId: rawConnection.targetMapId,
+          targetTileX: rawConnection.targetTileX,
+          targetTileY: rawConnection.targetTileY,
+        });
+      }
+    });
+  }
+
+  if (!isNonEmptyString(rawMap.id)) return null;
+  return {
+    id: rawMap.id,
+    width,
+    height,
+    ...(tileset ? { tileset } : {}),
+    layers,
+    occupied,
+    connections,
+  };
 }
 
-export function assertValidProject(value: unknown): Project {
-  const result = validateProject(value);
+/** Migra formatos anteriores del proyecto (v1 -> v2 anade connections vacias). */
+export function migrateProject(value: unknown): unknown {
+  if (!isRecord(value) || value.formatVersion !== 1) return value;
+  if (!Array.isArray(value.maps)) return value;
+  return {
+    ...value,
+    formatVersion: PROJECT_FORMAT_VERSION,
+    maps: value.maps.map((rawMap) => {
+      if (!isRecord(rawMap) || Array.isArray(rawMap.connections)) return rawMap;
+      return { ...rawMap, connections: [] };
+    }),
+  };
+}
+
+/** Valida un proyecto de cualquier version soportada, migrandolo antes a la actual. */
+export function parseProject(
+  value: unknown,
+  knownResources: readonly KnownProjectResource[] = DEFAULT_RESOURCES,
+): ValidationResult {
+  return validateProject(migrateProject(value), knownResources);
+}
+
+export function assertValidProject(
+  value: unknown,
+  knownResources: readonly KnownProjectResource[] = DEFAULT_RESOURCES,
+): Project {
+  const result = parseProject(value, knownResources);
   if (!result.ok) {
     throw new Error(`Proyecto invalido:\n- ${result.errors.join('\n- ')}`);
   }

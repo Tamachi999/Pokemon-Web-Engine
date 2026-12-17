@@ -47,17 +47,18 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 **Estado:** IMPLEMENTADO (2026-12-16). Evidencia: `npm run typecheck` sin errores; `npm test` 10 archivos / 116 pruebas en verde (incluye SHA-256, validación PNG/audio real y sintética, deduplicación, overrides y servicio de biblioteca); `npm run build` correcto; `vite preview` sirve index, bundle, recurso y miniatura (200). **Verificación pendiente:** probar manualmente en el móvil el flujo completo (pestañas, búsqueda/filtros/favoritos, importar PNG y audio WAV/MP3/OGG/M4A/FLAC, persistencia tras recargar, aplicar música/sprite/tileset y restaurar) porque Termux no tiene navegador automatizable.
 
 ## Fase 3 — Editor de mapas
-- [ ] Cuadrícula y zoom.
-- [ ] Capas.
-- [ ] Pintar y borrar tiles.
-- [ ] Selección y copiar/pegar.
-- [ ] Colisiones.
-- [ ] Objetos y NPC.
-- [ ] Conexiones entre mapas.
-- [ ] Guardar y volver a abrir.
-- [ ] Vista previa con Phaser.
+- [x] Cuadrícula y zoom. (canvas 2D con cuadrícula, zoom 12–40 px/casilla, desplazamiento con herramienta Mover vista y opción Aislar capa)
+- [x] Capas. (añadir, eliminar, reordenar y elegir capa activa; render multicapa en el editor y en Phaser)
+- [x] Pintar y borrar tiles. (pincel y borrador táctiles por arrastre sobre la capa activa; paleta del tileset con imagen de la biblioteca)
+- [x] Selección y copiar/pegar. (selección rectangular, copiar al portapapeles en memoria y pegar en la casilla tocada)
+- [x] Colisiones. (marcar/desmarcar tiles sólidos del tileset con validación de inicio/destinos; superposición de sólidos en el lienzo y colisiones en todas las capas)
+- [x] Objetos y NPC. (crear/editar/mover/eliminar NPC y carteles; elegir spritesheet, dirección, fotograma y diálogo; mover el inicio del jugador y su dirección)
+- [x] Conexiones entre mapas. (borde de salida, mapa destino y casilla destino validados; transiciones en Phaser conservando flags y música)
+- [x] Guardar y volver a abrir. (proyecto v2 migrado desde v1, almacén `projects` en IndexedDB v2 con validación, respaldo en memoria, "Descartar" y aviso de cambios sin guardar)
+- [x] Vista previa con Phaser. ("Probar mapa" guarda y abre la pestaña Jugar en el mapa seleccionado; el proyecto guardado se aplica también al jugador normal)
 
-**Aceptación:** mapa creado visualmente se conserva y se ejecuta correctamente.
+**Aceptación:** mapa creado visualmente se conserva y se ejecuta correctamente.  
+**Estado:** IMPLEMENTADO (2026-12-16). Evidencia: `npm run typecheck` sin errores; `npm test` 12 archivos / 139 pruebas en verde (nuevas pruebas de operaciones puras del editor, validación de conexiones, colisiones multicapa, migración v1→v2, `MemoryProjectStore` y salida por bordes); `npm run build` correcto; servidor Vite de desarrollo sirve la aplicación (200). **Verificación pendiente:** comprobar manualmente en el móvil el flujo completo (crear/pintar/borrar/capas/zoom, selección y pegado, colisiones, NPC/carteles/inicio, conexiones, guardar, recargar y probar en Jugar) porque Termux no tiene navegador automatizable; lista en `docs/TESTING.md`.
 
 ## Fase 4 — Editores gráficos y audio
 - [ ] Editor de pixel art.

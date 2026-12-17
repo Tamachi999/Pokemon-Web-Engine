@@ -10,15 +10,15 @@ Verificar que las funcionalidades son reales, persistentes y compatibles, no sol
 - Rendimiento: carga de mapas, sprites, audio y bibliotecas grandes.
 - Compatibilidad: navegadores de escritorio y móviles objetivo.
 
-## Herramientas (Fases 1–2)
-- **Vitest 5.1.2** en entorno `node`: `npm test` (10 archivos, 109 pruebas en la Fase 2).
+## Herramientas (Fases 1–3)
+- **Vitest 5.1.2** en entorno `node`: `npm test` (12 archivos, 139 pruebas en la Fase 3).
 - **TypeScript 6.0.3** en modo estricto: `npm run typecheck`.
 - **Vite 8.4.4**: `npm run build` y `npm run preview` para comprobar el build servido.
 - **E2E:** pendiente de adoptar Playwright (D-008); no instalado en Termux. La verificación visual se realiza manualmente con `npm run dev` en el navegador.
 
 ## Reglas de prueba
-- La lógica pura se prueba sin DOM ni Phaser (utilidades de cuadrícula, modelo de proyecto, códec de guardado, búsqueda/filtros, SHA-256, inspección de archivos, overrides y servicio de biblioteca).
-- El almacenamiento se prueba con dobles inyectados (`KeyValueStorage`, `MemoryLibraryStore`); IndexedDB real, `localStorage`, canvas y blob URLs solo se ejercitan en el navegador.
+- La lógica pura se prueba sin DOM ni Phaser (utilidades de cuadrícula, modelo de proyecto, validación/migración de proyectos, operaciones del editor de mapas, conexiones entre mapas, códec de guardado, búsqueda/filtros, SHA-256, inspección de archivos, overrides y servicio de biblioteca).
+- El almacenamiento se prueba con dobles inyectados (`KeyValueStorage`, `MemoryLibraryStore`, `MemoryProjectStore`); IndexedDB real, `localStorage`, canvas, punteros táctiles y blob URLs solo se ejercitan en el navegador.
 - El manifiesto de recursos se valida contra los archivos reales de `public/assets/` (firma PNG/WAV, dimensiones, número de frames y miniaturas 128×128 en `public/assets/thumbs/`).
 - Las importaciones se prueban con bytes reales de los recursos generados (PNG 64×32, PNG 48×64, PNG 128×128 y WAV) y con archivos corruptos o fuera de límites (firmas, cabeceras, duración > 120 s, tamaño > 2 MB en imágenes y > 24 MB en audio). Los contenedores MP3, OGG, M4A y FLAC se prueban con bytes sintéticos válidos y con casos rechazados (OGG sin Vorbis/Opus, MP4 con vídeo, M4A sin pista de audio, FLAC/ID3 truncados). La comprobación de reproducción con `Audio` y la medición de duración en navegador quedan dentro de la verificación manual.
 - Las pruebas se ejecutan antes de declarar una tarea terminada; si algo no se pudo ejecutar, se indica explícitamente en `DEVELOPMENT_LOG.md`.
@@ -31,6 +31,18 @@ Verificar que las funcionalidades son reales, persistentes y compatibles, no sol
 4. Aplicar música, sprite del protagonista y tileset desde el detalle: el juego se reinicia conservando la posición, usa el recurso y los ajustes siguen aplicados al recargar; "Restaurar proyecto original" vuelve a los recursos incluidos.
 5. Intentar eliminar un recurso importado en uso (debe bloquearse) y eliminarlo tras restaurar (debe desaparecer y no reaparecer al recargar).
 6. Escribir en el buscador y en el formulario con teclado: el personaje no debe moverse ni la página debe capturar W/A/S/D/espacios.
+
+## Verificación manual pendiente de la Fase 3 (navegador/móvil)
+1. Abrir la pestaña **Mapa**: se ve la Pradera de prueba con la cuadrícula, los tiles del tileset, los sólidos marcados en rojo y los marcadores de inicio (I), NPC (N) y cartel (C). Probar zoom −/＋, "Sólidos" y "Aislar capa"; con zoom alto, usar "Mover vista" para desplazarse.
+2. Pintar y borrar: elegir un tile de la paleta, pintar tocando y arrastrando; cambiar a Borrar y vaciar casillas. Intentar pintar agua/árbol sobre el inicio (debe rechazarse con aviso) y comprobar que el borrador muestra "Cambios sin guardar".
+3. Capas: añadir una capa, pintar en ella, subirla/bajarla y eliminarla; comprobar que la vista previa del lienzo cambia y que la capa 0 sigue siendo el suelo. Renombrar el mapa y redimensionarlo (comprobar que reducir dejando entidades fuera se rechaza).
+4. Selección y portapapeles: arrastrar un rectángulo, pulsar "Copiar selección", tocar otra zona (modo Pegar) y comprobar que se pega; después "Quitar selección".
+5. Colisiones: activar la herramienta Colisiones y tocar tiles de la paleta (debe cambiar entre Sólido/Paso); intentar marcar como sólido un tile usado por el inicio o por un destino de conexión (debe rechazarse).
+6. NPC, carteles e inicio: crear un NPC con la herramienta NPC (elegir spritesheet, dirección, fotograma y varias líneas), editarlo, moverlo y eliminarlo; crear/editar un cartel; mover el inicio con la herramienta Inicio y cambiar su dirección inicial.
+7. Conexiones y mapa nuevo: crear un mapa nuevo (p. ej. 10×8), añadir una conexión desde la Pradera por el borde derecho hacia una casilla transitable del mapa nuevo, guardar y pulsar "Probar mapa". En Jugar, caminar hasta el borde derecho y comprobar la transición al mapa nuevo, la posición/dirección de llegada y que se conservan los flags; volver a la Pradera si hay conexión de vuelta. Guardar la partida en el mapa nuevo y recargar la página: debe cargar en ese mapa.
+8. Guardar y reabrir: pulsar "Guardar", recargar la página y comprobar que el mapa editado, las capas, NPC, carteles, colisiones y conexiones siguen ahí (IndexedDB). Comprobar que "Descartar" recupera el último guardado, que al salir con cambios sin guardar el navegador avisa y que "Probar mapa" arranca Phaser en el mapa seleccionado.
+9. Ajustes de biblioteca: aplicar un tileset o sprite importado desde Biblioteca y volver a Mapa; el editor debe dibujar el tileset ajustado y los sprites disponibles en el formulario de NPC. Restaurar el proyecto original y comprobar que el proyecto editado se conserva.
+10. Si IndexedDB no está disponible (p. ej. navegación privada/bloqueada), el editor debe mostrar el aviso de que los cambios solo durarán la sesión.
 
 ## Flujos críticos
 1. Crear proyecto.

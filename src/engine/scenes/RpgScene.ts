@@ -2,7 +2,8 @@
 // No contiene reglas de negocio: lee el modelo, construye tilemap/NPC/jugador y emite eventos.
 
 import Phaser from 'phaser';
-import type { AnimationDef, MapNpc, Project, ProjectMap, TilesetDef } from '../../projects/model';
+import { connectionForExit } from '../../projects/connections';
+import type { AnimationDef, MapConnection, MapNpc, Project, ProjectMap, TilesetDef } from '../../projects/model';
 import { collectProjectResourceIds } from '../../projects/resources';
 import { findMap } from '../../projects/validate';
 import {
@@ -29,6 +30,8 @@ export interface RpgSceneData {
   readonly save: GameSave | null;
   readonly resolveResource: ResourceResolver;
   readonly inputEnabled?: boolean;
+  /** Mapa con el que arrancar (vista previa del editor); si falta se usa el guardado o el inicial. */
+  readonly startMapId?: string;
 }
 
 type HeldKeys = Record<'W' | 'A' | 'S' | 'D' | 'E' | 'SPACE', Phaser.Input.Keyboard.Key>;
@@ -49,12 +52,15 @@ export class RpgScene extends Phaser.Scene {
   private readonly bus: StudioBus;
   private readonly initialSave: GameSave | null;
   private readonly resolveResource: ResourceResolver;
+  private readonly startMapId: string | null;
   private readonly missingResources: string[] = [];
   private startMusic: (() => void) | null = null;
 
   private mapDef: ProjectMap | null = null;
   private player: Phaser.Types.Physics.Arcade.SpriteWithDynamicBody | null = null;
   private npcs: NpcInstance[] = [];
+  private tilemapLayers: Phaser.Tilemaps.TilemapLayer[] = [];
+  private colliders: Phaser.Physics.Arcade.Collider[] = [];
   private cursors: Phaser.Types.Input.Keyboard.CursorKeys | null = null;
   private heldKeys: HeldKeys | null = null;
   private music: Phaser.Sound.BaseSound | null = null;
@@ -74,6 +80,7 @@ export class RpgScene extends Phaser.Scene {
     this.initialSave = data.save;
     this.resolveResource = data.resolveResource;
     this.inputEnabled = data.inputEnabled ?? true;
+    this.startMapId = data.startMapId ?? null;
   }
 
   preload(): void {
@@ -103,23 +110,20 @@ export class RpgScene extends Phaser.Scene {
   }
 
   create(): void {
-    const mapDef = findMap(this.project, this.initialSave?.mapId ?? this.project.startMapId)
+    const mapDef =
+      findMap(this.project, this.startMapId ?? this.initialSave?.mapId ?? this.project.startMapId)
       ?? findMap(this.project, this.project.startMapId);
     if (!mapDef) throw new Error('No se encontro el mapa inicial del proyecto.');
     const tilesetDef = this.project.tilesets.find((tileset) => tileset.id === mapDef.tilesetId);
     if (!tilesetDef) throw new Error(`No se encontro el tileset "${mapDef.tilesetId}".`);
 
-    this.mapDef = mapDef;
     this.tileSize = tilesetDef.tileWidth;
-
     this.createAnimations();
-    const layer = this.createTilemap(mapDef, tilesetDef);
     const spawn = this.resolveStartState(mapDef);
     this.facing = spawn.direction;
     this.player = this.createPlayer(spawn.x, spawn.y, spawn.direction);
-    this.physics.add.collider(this.player, layer);
-    this.createNpcs(mapDef);
-    this.setupCamera(mapDef);
+    this.setupCamera();
+    this.loadMap(mapDef);
     this.setupInput();
     this.setupAudio();
 
@@ -173,6 +177,7 @@ export class RpgScene extends Phaser.Scene {
       if (!this.player.anims.isPlaying || this.player.anims.currentAnim?.key !== animationKey) {
         this.player.play(animationKey, true);
       }
+      if (this.tryTravel(direction)) return;
     } else {
       body.setVelocity(0, 0);
       this.stopWalking();
@@ -276,30 +281,88 @@ export class RpgScene extends Phaser.Scene {
     }
   }
 
-  private createTilemap(mapDef: ProjectMap, tilesetDef: TilesetDef): Phaser.Tilemaps.TilemapLayer {
-    const groundLayer = mapDef.layers[0];
-    if (!groundLayer) throw new Error('El mapa no tiene capa de terreno.');
-    const data = groundLayer.data.map((row) => [...row]);
-    const map = this.make.tilemap({
-      data,
-      tileWidth: tilesetDef.tileWidth,
-      tileHeight: tilesetDef.tileHeight,
-    });
-    const tileset = map.addTilesetImage(
-      tilesetDef.id,
-      tilesetDef.resourceId,
-      tilesetDef.tileWidth,
-      tilesetDef.tileHeight,
-      0,
-      0,
-    );
-    if (!tileset) throw new Error('No se pudo registrar el tileset en el tilemap.');
-    const layer = map.createLayer(0, tileset, 0, 0);
-    if (!(layer instanceof Phaser.Tilemaps.TilemapLayer)) {
-      throw new Error('No se pudo crear la capa del tilemap.');
+  /** Sustituye el mundo actual (capas, NPCs, colisiones y limites) por el del mapa indicado. */
+  private loadMap(mapDef: ProjectMap): void {
+    const tilesetDef = this.project.tilesets.find((tileset) => tileset.id === mapDef.tilesetId);
+    if (!tilesetDef) throw new Error(`No se encontro el tileset "${mapDef.tilesetId}".`);
+
+    for (const collider of this.colliders) collider.destroy();
+    this.colliders = [];
+    for (const npc of this.npcs) npc.sprite.destroy();
+    this.npcs = [];
+    for (const layer of this.tilemapLayers) layer.destroy();
+    this.tilemapLayers = [];
+
+    this.mapDef = mapDef;
+    this.tileSize = tilesetDef.tileWidth;
+    this.tilemapLayers = this.createTilemapLayers(mapDef, tilesetDef);
+    if (this.player) {
+      this.player.setCollideWorldBounds(true);
+      for (const layer of this.tilemapLayers) {
+        this.colliders.push(this.physics.add.collider(this.player, layer));
+      }
     }
-    layer.setCollision([...tilesetDef.collides]);
-    return layer;
+    this.physics.world.setBounds(0, 0, mapDef.width * this.tileSize, mapDef.height * this.tileSize);
+    this.createNpcs(mapDef);
+
+    const camera = this.cameras.main;
+    camera.setBounds(0, 0, mapDef.width * this.tileSize, mapDef.height * this.tileSize);
+  }
+
+  private createTilemapLayers(mapDef: ProjectMap, tilesetDef: TilesetDef): Phaser.Tilemaps.TilemapLayer[] {
+    if (mapDef.layers.length === 0) throw new Error('El mapa no tiene capas.');
+    const layers: Phaser.Tilemaps.TilemapLayer[] = [];
+    mapDef.layers.forEach((layerDef, layerIndex) => {
+      const data = layerDef.data.map((row) => [...row]);
+      const map = this.make.tilemap({
+        data,
+        tileWidth: tilesetDef.tileWidth,
+        tileHeight: tilesetDef.tileHeight,
+      });
+      const tileset = map.addTilesetImage(
+        tilesetDef.id,
+        tilesetDef.resourceId,
+        tilesetDef.tileWidth,
+        tilesetDef.tileHeight,
+        0,
+        0,
+      );
+      if (!tileset) throw new Error('No se pudo registrar el tileset en el tilemap.');
+      const layer = map.createLayer(0, tileset, 0, 0);
+      if (!(layer instanceof Phaser.Tilemaps.TilemapLayer)) {
+        throw new Error(`No se pudo crear la capa ${layerIndex} del tilemap.`);
+      }
+      layer.setDepth(0);
+      layer.setCollision([...tilesetDef.collides]);
+      layers.push(layer);
+    });
+    return layers;
+  }
+
+  /** Cruza una conexion al pisar el borde del mapa en la direccion indicada. */
+  private tryTravel(direction: Direction): boolean {
+    if (!this.mapDef || !this.player) return false;
+    const tile = pixelToTile(this.player.x, this.player.y, this.tileSize);
+    const connection = connectionForExit(this.mapDef, tile.x, tile.y, direction);
+    if (!connection) return false;
+    this.travelThrough(connection);
+    return true;
+  }
+
+  private travelThrough(connection: MapConnection): void {
+    const target = findMap(this.project, connection.targetMapId);
+    if (!target || !this.player) return;
+    this.loadMap(target);
+    const position = tileToPixelCenter(connection.targetTileX, connection.targetTileY, this.tileSize);
+    this.player.setPosition(position.x, position.y);
+    this.player.body.reset(position.x, position.y);
+    this.player.body.setVelocity(0, 0);
+    this.facing = connection.direction;
+    this.player.anims.stop();
+    this.player.setFrame(this.idleFrameFor(this.facing));
+    this.cameras.main.setBounds(0, 0, target.width * this.tileSize, target.height * this.tileSize);
+    this.cameras.main.centerOn(position.x, position.y);
+    this.bus.emit('hud:message', { speaker: null, text: `Has llegado a ${target.name}.`, blocking: false });
   }
 
   private resolveStartState(mapDef: ProjectMap): { x: number; y: number; direction: Direction } {
@@ -308,6 +371,7 @@ export class RpgScene extends Phaser.Scene {
 
     const save = this.initialSave;
     if (!save || save.mapId !== mapDef.id) return fallback;
+    if (this.startMapId !== null && save.mapId !== this.startMapId) return fallback;
 
     const worldWidth = mapDef.width * this.tileSize;
     const worldHeight = mapDef.height * this.tileSize;
@@ -343,15 +407,14 @@ export class RpgScene extends Phaser.Scene {
       sprite.setImmovable(true);
       sprite.body.setSize(BODY_WIDTH, BODY_HEIGHT, false);
       sprite.body.setOffset(BODY_OFFSET_X, BODY_OFFSET_Y);
-      if (this.player) this.physics.add.collider(this.player, sprite);
+      if (this.player) this.colliders.push(this.physics.add.collider(this.player, sprite));
       this.npcs.push({ def: npc, sprite, lineIndex: 0 });
     }
   }
 
-  private setupCamera(mapDef: ProjectMap): void {
+  private setupCamera(): void {
     const camera = this.cameras.main;
     camera.setBackgroundColor('#0b1016');
-    camera.setBounds(0, 0, mapDef.width * this.tileSize, mapDef.height * this.tileSize);
     camera.setZoom(this.project.game.zoom);
     if (this.player) camera.startFollow(this.player, true, 0.15, 0.15);
   }

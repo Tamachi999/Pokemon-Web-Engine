@@ -49,6 +49,8 @@ Cada proyecto debe tener:
 
 Definir esquemas versionados y validación de datos. No cambiar formatos persistidos sin migración.
 
+Estado actual (formato v2, D-015): cada mapa tiene `layers` (ordenadas; la 0 es el suelo), `npcs`, `signs`, `connections` (`direction`, `targetMapId`, `targetTileX`, `targetTileY`), `playerSpawn` y su tileset. `migrateProject` añade `connections: []` a proyectos v1 antes de validar. Las colisiones son propiedades del tileset (`tilesets[].collides`) y se aplican en todas las capas del mapa.
+
 ## 5. Biblioteca
 
 La biblioteca integrada debe incluir un manifiesto con ID, categoría, etiquetas, formato, dimensiones y ruta del recurso. Los proyectos deben referenciar recursos por ID, no por rutas frágiles.
@@ -94,21 +96,24 @@ Mantenerlo fuera del núcleo inicial. Diseñar interfaces para sincronización f
 
 Registrar toda decisión importante en `DECISIONS.md`, incluyendo alternativas, consecuencias y fecha.
 
-## 11. Estructura implementada (Fases 1–2)
+## 11. Estructura implementada (Fases 1–3)
 
 ```text
 src/
 ├── main.ts                 punto de entrada: monta la app
 ├── app/
-│   ├── StudioApp.ts        shell DOM, pestañas Jugar/Biblioteca, guardado, ajustes y montaje del juego; no importa Phaser directamente
+│   ├── StudioApp.ts        shell DOM, pestañas Jugar/Mapa/Biblioteca, guardado, proyecto, ajustes y montaje del juego; no importa Phaser directamente
+│   ├── MapEditorView.ts    editor de mapas (canvas 2D, paleta, capas, entidades, conexiones); solo DOM/Canvas
 │   ├── LibraryView.ts      UI de biblioteca (lista, filtros, favoritos, detalle, importación); solo DOM
 │   ├── thumbnails.ts       miniaturas 128×128 con canvas 2D para PNG importados
 │   └── styles.css
+├── editor/
+│   └── mapOps.ts           operaciones puras e inmutables del editor de mapas + límites
 ├── engine/
 │   ├── events.ts           StudioBus: eventos tipados motor -> UI
 │   ├── resourceSource.ts   EngineResourceSource, ResourceResolver y resolvedor del manifiesto incluido
-│   ├── rpgGame.ts          fábrica de Phaser.Game y handle público (incl. setInputEnabled)
-│   └── scenes/RpgScene.ts  adaptador: tilemap, jugador, NPCs, cámara, audio, interacción, carga por resolvedor
+│   ├── rpgGame.ts          fábrica de Phaser.Game y handle público (incl. setInputEnabled y startMapId)
+│   └── scenes/RpgScene.ts  adaptador: tilemap multicapa, jugador, NPCs, cámara, audio, interacción, conexiones entre mapas
 ├── library/
 │   ├── model.ts            LibraryItem e ImportedResourceRecord (versión 1)
 │   ├── catalog.ts          catálogo común incluidos + importados
@@ -116,30 +121,33 @@ src/
 │   ├── sha256.ts           SHA-256 puro en JS (sin Web Crypto)
 │   ├── importResource.ts   inspección PNG/audio (WAV, MP3, OGG, M4A, FLAC), metadatos, IDs y parseo de registros
 │   ├── stores.ts           contratos de almacén y MemoryLibraryStore
-│   ├── indexedDbStore.ts   LibraryStore sobre IndexedDB ("pokemon-rpg-studio" v1)
+│   ├── indexedDbStore.ts   LibraryStore sobre IndexedDB (almacenes resources y project-overrides)
 │   ├── favorites.ts        favoritos en localStorage (preferencia de UI)
 │   └── libraryService.ts   alta/baja de importados, duplicados, overrides y respaldo en memoria
 ├── projects/
-│   ├── model.ts            modelo versionado (formato v1, independiente de Phaser)
-│   ├── validate.ts         validación estricta de datos no confiables
+│   ├── model.ts            modelo versionado (formato v2, independiente de Phaser)
+│   ├── validate.ts         validación estricta, recursos conocidos y migración v1 -> v2
+│   ├── projectStore.ts     contrato ProjectStore y MemoryProjectStore
 │   ├── sampleProject.ts    proyecto "starter-pradera" (mapa ASCII 20x15)
 │   ├── resources.ts        IDs de recursos necesarios para ejecutar un proyecto
 │   └── overrides.ts        ajustes de proyecto (música, sprite, tileset) y compatibilidad
 ├── assets/library.ts       manifiesto de biblioteca (IDs, metadatos, miniaturas)
 ├── storage/
+│   ├── studioDb.ts         apertura compartida de IndexedDB "pokemon-rpg-studio" v2 (resources, project-overrides, projects)
+│   ├── indexedDbProjectStore.ts  ProjectStore sobre IndexedDB (almacén projects)
 │   ├── saveCodec.ts        serialización/validación/migración pura del guardado
 │   └── saveStore.ts        almacén sobre Storage inyectable (localStorage en navegador)
 └── shared/
     ├── grid.ts             direcciones, tiles y conversiones de coordenadas
     └── emitter.ts          emisor de eventos tipado
 tools/assets/generate-assets.mjs  generador determinista de PNG/WAV originales y miniaturas
-tests/unit/                       pruebas Vitest de dominio, guardado, recursos y biblioteca
+tests/unit/                       pruebas Vitest de dominio, guardado, recursos, biblioteca y editor
 public/assets/                    recursos generados; public/assets/thumbs/ miniaturas 128×128
 ```
 
 Reglas respetadas:
 - la UI (`app/`) no importa Phaser; usa el bus de eventos y `RpgGameHandle`;
-- el dominio (`library/`, `projects/`, `storage/`, `shared/`, `assets/`) es puro y no depende del DOM ni de Phaser (las funciones de navegador se inyectan: almacén, creación de blob URLs, lectura de recursos);
+- el dominio (`editor/`, `library/`, `projects/`, `storage/`, `shared/`, `assets/`) es puro y no depende del DOM ni de Phaser (las funciones de navegador se inyectan: almacén, creación de blob URLs, lectura de recursos); solo `storage/studioDb.ts` e `indexedDbStore.ts`/`indexedDbProjectStore.ts` usan IndexedDB y no se importan desde el dominio puro;
 - el motor consume IDs de recurso resueltos por un `ResourceResolver` inyectado desde la aplicación; no conoce IndexedDB ni la biblioteca.
 
 ## 12. Flujo de la biblioteca (Fase 2)
@@ -162,8 +170,18 @@ Puntos de arquitectura previstos (sin código todavía):
 - La descarga será bajo demanda y tolerante a fallos: sin red se usan los recursos empaquetados, la caché existente o se informa del recurso no disponible sin romper el editor.
 - El conjunto inicial empaquetado usará el mismo formato de manifiesto y `ResourceResolver` que los recursos incluidos actuales.
 
-## 14. Límites conocidos de persistencia (Fase 2)
+## 14. Límites conocidos de persistencia (Fases 2–3)
 
-- Los recursos importados y los ajustes viven en el IndexedDB del navegador actual; todavía no hay exportación/importación de proyectos ni copias de seguridad (Fase 7).
-- Los ajustes de proyecto son un mecanismo acotado a tres ranuras mientras no exista editor (Fase 3); no sustituyen al modelo completo de datos de proyecto.
+- Los recursos importados, los ajustes de biblioteca y el proyecto editado viven en el IndexedDB del navegador actual; todavía no hay exportación/importación de proyectos ni copias de seguridad (Fase 7).
+- Los ajustes de biblioteca (`ProjectOverrides`) siguen siendo un mecanismo acotado a tres ranuras que se aplica en tiempo de ejecución sobre el proyecto editado guardado; no modifican el proyecto base.
+- La partida guardada sigue en `localStorage` (`SaveStore`); al guardar cambios del proyecto desde el editor se borra para evitar posiciones inválidas tras cambiar la geometría.
 - IndexedDB y `canvas.toDataURL()` no se ejecutan en Node: se verifican indirectamente con dobles y requieren comprobación manual en navegador. El Service Worker/offline completo sigue pendiente (D-005).
+
+## 15. Flujo del editor de mapas (Fase 3)
+
+1. Al arrancar, `StudioApp` inicializa la biblioteca, carga el proyecto guardado con `ProjectStore.load(projectId, knownResources)` (los recursos conocidos incluyen los importados de la biblioteca), lo valida/migra con `parseProject` y le aplica los ajustes de biblioteca. Si no hay proyecto válido se usa `createSampleProject()`. `MemoryProjectStore` actúa de respaldo si IndexedDB no está disponible y el editor muestra un aviso.
+2. `MapEditorView` mantiene un borrador en memoria (`draft`) y marca cambios sin guardar. Cada acción (pintar/borrar, capas, selección/portapapeles, colisiones, NPC/carteles, inicio, tamaño, conexiones) llama a una operación pura de `src/editor/mapOps.ts` y valida el proyecto candidato con `validateProject` antes de adoptarlo; si la operación dejaría el proyecto inválido se rechaza con un mensaje y el borrador no cambia.
+3. El lienzo se dibuja con Canvas 2D: composición de todas las capas (o solo la activa con "Aislar capa"), cuadrícula, zoom 12–40 px/casilla, superposición de tiles sólidos, marcadores de inicio/NPC/cartel, flechas de conexiones y rectángulo de selección. Los tiles se dibujan desde la imagen del tileset resuelta por la biblioteca (con el ajuste de tileset aplicado); si falta la imagen se usa un color e índice de respaldo.
+4. "Guardar" valida, persiste el proyecto base en IndexedDB (`projects`), lo convierte en el proyecto vigente con los ajustes aplicados, borra la partida guardada y remonta Phaser en segundo plano. "Probar mapa" hace lo mismo y además cambia a la pestaña Jugar montando la escena con `startMapId` en el mapa seleccionado. "Descartar" recarga el borrador desde el proyecto guardado.
+5. En ejecución, `RpgScene.loadMap()` crea una capa de tilemap por cada capa del mapa (con colisiones en todas y límites físicos al tamaño del mapa). Al avanzar sobre la casilla de un borde con conexión en esa dirección, `travelThrough()` reconstruye capas, NPCs, colisionadores y límites del mapa destino, coloca al jugador en la casilla destino mirando en la dirección de salida y conserva flags y música. El snapshot guarda el `mapId` actual.
+6. La vista de biblioteca sigue mostrando el proyecto efectivo (`baseProject` editado + overrides); aplicar o restaurar ajustes reinicia el juego conservando la posición e ignora los cambios sin guardar del editor (el borrador permanece en memoria).
