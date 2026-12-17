@@ -34,6 +34,7 @@ import {
   gridForSize,
   gridFrameCount,
   gridLabel,
+  gridLabelWithUnit,
   gridProblem,
   isCharacterGrid,
   isCharacterSheet,
@@ -350,6 +351,7 @@ describe('rejilla configurable para hojas de cualquier tamaño', () => {
     expect(isCharacterGrid(CHARACTER_SHEET_GRID)).toBe(true);
     expect(gridFrameCount(grid)).toBe(8);
     expect(gridLabel(grid)).toBe('32×32 px · 4×2 (8 fotogramas)');
+    expect(gridLabelWithUnit(grid, 'tiles')).toBe('32×32 px · 4×2 (8 tiles)');
     expect(frameLabelInGrid(grid, 0)).toBe('Fotograma 1');
     expect(frameLabelInGrid(grid, 7)).toBe('Fotograma 8');
     expect(frameLabelInGrid(grid, 99)).toBe('Fotograma 8');

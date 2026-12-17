@@ -69,6 +69,7 @@ import {
   gridForSize,
   gridFrameCount,
   gridLabel,
+  gridLabelWithUnit,
   gridProblem,
   isCharacterGrid,
   isCharacterSheetSize,
@@ -91,8 +92,8 @@ import { createImageThumbnailDataUrl } from './thumbnails';
 
 export type PixelTool = 'pencil' | 'eraser' | 'fill' | 'eyedropper' | 'line' | 'rect' | 'select' | 'pan';
 export type PixelLogTone = 'info' | 'ok' | 'error';
-/** 'pixel' = editor de pixel art general; 'sprite' = editor de spritesheets 48×64. */
-export type PixelEditorMode = 'pixel' | 'sprite';
+/** 'pixel' = pixel art general; 'sprite' = spritesheets; 'tileset' = tilesets. */
+export type PixelEditorMode = 'pixel' | 'sprite' | 'tileset';
 
 type NewPreset = 'tileset' | 'spritesheet';
 type StatusTone = 'ok' | 'error' | null;
@@ -544,26 +545,66 @@ export class PixelEditorView {
         ? `${selection.width} × ${selection.height} en (${selection.x}, ${selection.y})`
         : null,
       mode: this.mode,
-      activeFrame: this.isSpriteSheet() ? frameLabelInGrid(this.spriteGrid, this.activeFrame) : null,
-      previewDirection: this.isSpriteSheet() ? this.previewDirectionLabel() : null,
-      frameGrid: this.isSpriteSheet() ? gridLabel(this.spriteGrid) : null,
+      activeFrame: this.isGridDocument() ? this.activeFrameLabel() : null,
+      previewDirection: this.mode === 'sprite' && this.isGridDocument() ? this.spritePreviewLabel() : null,
+      frameGrid: this.isGridDocument() ? this.gridLabelText() : null,
     };
   }
 
-  /** true si el editor está en modo sprite y hay un documento abierto. */
-  private isSpriteSheet(): boolean {
-    return this.mode === 'sprite' && this.doc !== null;
+  /** true si el editor está en modo sprite/tileset y hay un documento abierto. */
+  private isGridDocument(): boolean {
+    return this.mode !== 'pixel' && this.doc !== null;
+  }
+
+  /** Categoría fija de los modos de recursos (sprite o tileset); null en pixel art. */
+  private fixedCategory(): ResourceCategory | null {
+    if (this.mode === 'sprite') return 'spritesheet';
+    if (this.mode === 'tileset') return 'tileset';
+    return null;
+  }
+
+  /** Etiqueta de la rejilla según el tipo de recurso (fotogramas o tiles). */
+  private gridLabelText(): string {
+    return this.mode === 'tileset'
+      ? gridLabelWithUnit(this.spriteGrid, 'tiles')
+      : gridLabel(this.spriteGrid);
+  }
+
+  /** Etiqueta del tile/fotograma activo. */
+  private activeFrameLabel(): string {
+    return this.mode === 'tileset'
+      ? `Tile ${this.activeFrame + 1}`
+      : frameLabelInGrid(this.spriteGrid, this.activeFrame);
+  }
+
+  /** Descripción del tile/fotograma activo para los mensajes de estado. */
+  private frameDescription(): string {
+    return this.mode === 'tileset'
+      ? `Tile ${this.activeFrame + 1}`
+      : `Fotograma «${frameLabelInGrid(this.spriteGrid, this.activeFrame)}»`;
+  }
+
+  /** Etiqueta de un tile/fotograma por indice para la lista. */
+  private frameLabelText(index: number): string {
+    return this.mode === 'tileset'
+      ? `Tile ${index + 1}`
+      : frameLabelInGrid(this.spriteGrid, index);
+  }
+
+  /** true si la vista previa debe ser la animacion de caminar de una hoja de personaje. */
+  private usesWalkPreview(): boolean {
+    return this.mode === 'sprite' && isCharacterGrid(this.spriteGrid);
   }
 
   /** Dirección (hoja de personaje) o fila activa (otras hojas) de la vista previa. */
-  private previewDirectionLabel(): string {
-    if (isCharacterGrid(this.spriteGrid)) return SPRITE_DIRECTION_LABELS[this.previewDirection];
+  private spritePreviewLabel(): string {
+    if (this.usesWalkPreview()) return SPRITE_DIRECTION_LABELS[this.previewDirection];
     return `Fila ${Math.floor(this.activeFrame / this.spriteGrid.columns) + 1}`;
   }
 
-  /** Rectángulo del fotograma activo en modo sprite; null en modo pixel. */
+  /** Rectángulo del tile/fotograma activo; null en modo pixel. */
   private activeFrameRect(): PixelRect | null {
-    if (!this.isSpriteSheet()) return null;
+    if (!this.isGridDocument()) return null;
     return frameRectInGrid(this.spriteGrid, this.activeFrame);
   }
 
@@ -637,6 +678,7 @@ export class PixelEditorView {
     this.exportBtn.addEventListener('click', () => this.exportPng());
 
     const isSprite = this.mode === 'sprite';
+    const isTileset = this.mode === 'tileset';
     const sourcePanel = el(
       'section',
       { class: 'ed-panel px-source-panel' },
@@ -646,7 +688,10 @@ export class PixelEditorView {
         el(
           'label',
           { class: 'px-source-field' },
-          el('span', { class: 'ed-label', text: isSprite ? 'Spritesheet' : 'Lienzo' }),
+          el('span', {
+            class: 'ed-label',
+            text: isSprite ? 'Spritesheet' : isTileset ? 'Tileset' : 'Lienzo',
+          }),
           this.sourceSelect,
         ),
         openButton,
@@ -659,7 +704,9 @@ export class PixelEditorView {
         class: 'ed-hint',
         text: isSprite
           ? 'Elige un spritesheet PNG de la biblioteca (hasta 512×512 px) para editar ese mismo recurso, importa un PNG de tu dispositivo como borrador nuevo o exporta la hoja actual a archivo. La rejilla de fotogramas se ajusta en el panel «Fotogramas» (16×16 por defecto; 12 fotogramas en hojas 48×64).'
-          : 'Elige un lienzo nuevo (tileset 64×32 o spritesheet 48×64) o un PNG de la biblioteca para editar ese mismo recurso. También puedes importar un PNG de tu dispositivo como lienzo nuevo (máx. 512×512) o exportar el lienzo actual a archivo.',
+          : isTileset
+            ? 'Elige un tileset PNG de la biblioteca (hasta 512×512 px) para editar ese mismo recurso, importa un PNG de tu dispositivo como borrador nuevo o exporta la hoja actual a archivo. La rejilla de tiles se ajusta en el panel «Tiles» (16×16 por defecto; 8 tiles en hojas 64×32).'
+            : 'Elige un lienzo nuevo (tileset 64×32 o spritesheet 48×64) o un PNG de la biblioteca para editar ese mismo recurso. También puedes importar un PNG de tu dispositivo como lienzo nuevo (máx. 512×512) o exportar el lienzo actual a archivo.',
       }),
     );
 
@@ -697,23 +744,28 @@ export class PixelEditorView {
     this.frameButtons = [];
     this.frameThumbCanvases = [];
 
+    const unit = this.mode === 'tileset' ? 'tile' : 'fotograma';
     this.spriteActiveLabel = el('span', {
       class: 'px-frame-active',
-      text: frameLabelInGrid(CHARACTER_SHEET_GRID, 0),
+      text: this.activeFrameLabel(),
     });
-    this.frameFlipHBtn = this.frameActionButton('Voltear ↔', 'Voltear el fotograma activo horizontalmente', () =>
-      this.flipFrameAction(true),
+    this.frameFlipHBtn = this.frameActionButton(
+      'Voltear ↔',
+      `Voltear el ${unit} activo horizontalmente`,
+      () => this.flipFrameAction(true),
     );
-    this.frameFlipVBtn = this.frameActionButton('Voltear ↕', 'Voltear el fotograma activo verticalmente', () =>
-      this.flipFrameAction(false),
+    this.frameFlipVBtn = this.frameActionButton(
+      'Voltear ↕',
+      `Voltear el ${unit} activo verticalmente`,
+      () => this.flipFrameAction(false),
     );
-    this.frameCopyBtn = this.frameActionButton('Copiar', 'Copiar el fotograma activo', () =>
+    this.frameCopyBtn = this.frameActionButton('Copiar', `Copiar el ${unit} activo`, () =>
       this.copyFrameAction(),
     );
-    this.framePasteBtn = this.frameActionButton('Pegar', 'Pegar el fotograma copiado en el activo', () =>
+    this.framePasteBtn = this.frameActionButton('Pegar', `Pegar el ${unit} copiado en el activo`, () =>
       this.pasteFrameAction(),
     );
-    this.frameClearBtn = this.frameActionButton('Vaciar', 'Vaciar el fotograma activo (dejarlo transparente)', () =>
+    this.frameClearBtn = this.frameActionButton('Vaciar', `Vaciar el ${unit} activo (dejarlo transparente)`, () =>
       this.clearFrameAction(),
     );
 
@@ -726,7 +778,7 @@ export class PixelEditorView {
         step: '1',
         inputmode: 'numeric',
         value: String(CHARACTER_SHEET_GRID.frameWidth),
-        'aria-label': 'Ancho del fotograma en píxeles',
+        'aria-label': `Ancho del ${unit} en píxeles`,
       },
     });
     this.frameHeightInput = el('input', {
@@ -738,7 +790,7 @@ export class PixelEditorView {
         step: '1',
         inputmode: 'numeric',
         value: String(CHARACTER_SHEET_GRID.frameHeight),
-        'aria-label': 'Alto del fotograma en píxeles',
+        'aria-label': `Alto del ${unit} en píxeles`,
       },
     });
     this.frameWidthInput.addEventListener('change', () => this.applyGridFromInputs());
@@ -751,7 +803,7 @@ export class PixelEditorView {
     this.frameGridApplyBtn.addEventListener('click', () => this.applyGridFromInputs());
     this.gridInfoEl = el('span', {
       class: 'px-grid-info',
-      text: gridLabel(CHARACTER_SHEET_GRID),
+      text: this.gridLabelText(),
       attrs: { 'data-role': 'sprite-grid-info' },
     });
 
@@ -761,7 +813,10 @@ export class PixelEditorView {
         width: '96',
         height: '96',
         role: 'img',
-        'aria-label': 'Vista previa de la animación de fotogramas',
+        'aria-label':
+          this.mode === 'tileset'
+            ? 'Vista previa del tile activo repetido'
+            : 'Vista previa de la animación de fotogramas',
       },
     });
     const directionRow = el('div', {
@@ -790,14 +845,26 @@ export class PixelEditorView {
       attrs: { type: 'button', 'aria-pressed': 'false' },
     });
     this.previewPlayBtn.addEventListener('click', () => this.setPreviewPlaying(!this.previewPlaying));
+    if (this.mode !== 'sprite') {
+      directionRow.hidden = true;
+      this.previewPlayBtn.hidden = true;
+    }
 
     const panel = el(
       'section',
-      { class: 'ed-panel px-sprite-panel', attrs: { 'aria-label': 'Fotogramas y vista previa del spritesheet' } },
+      {
+        class: 'ed-panel px-sprite-panel',
+        attrs: {
+          'aria-label':
+            this.mode === 'tileset'
+              ? 'Tiles y vista previa del tileset'
+              : 'Fotogramas y vista previa del spritesheet',
+        },
+      },
       el(
         'div',
         { class: 'px-sprite-head' },
-        el('span', { class: 'ed-label', text: 'Fotograma activo' }),
+        el('span', { class: 'ed-label', text: this.mode === 'tileset' ? 'Tile activo' : 'Fotograma activo' }),
         this.spriteActiveLabel,
         el(
           'div',
@@ -843,7 +910,10 @@ export class PixelEditorView {
       ),
       el('p', {
         class: 'ed-hint',
-        text: 'Toca un fotograma para editarlo: los trazos, figuras y el relleno solo cambian el fotograma activo (tocar otro fotograma en el lienzo también lo selecciona). Ajusta el ancho y alto del fotograma para cambiar la rejilla: en hojas de personaje 48×64 la vista previa reproduce la animación de caminar y en otras hojas recorre los fotogramas de la fila activa. La selección y las capas siguen actuando sobre la hoja completa.',
+        text:
+          this.mode === 'tileset'
+            ? 'Toca un tile para editarlo: los trazos, figuras y el relleno solo cambian el tile activo (tocar otro tile en el lienzo también lo selecciona). Ajusta el ancho y alto del tile para cambiar la rejilla y usa la vista previa para comprobar cómo se repite. La selección y las capas siguen actuando sobre la hoja completa.'
+            : 'Toca un fotograma para editarlo: los trazos, figuras y el relleno solo cambian el fotograma activo (tocar otro fotograma en el lienzo también lo selecciona). Ajusta el ancho y alto del fotograma para cambiar la rejilla: en hojas de personaje 48×64 la vista previa reproduce la animación de caminar y en otras hojas recorre los fotogramas de la fila activa. La selección y las capas siguen actuando sobre la hoja completa.',
       }),
     );
     this.spritePanel = panel;
@@ -1046,9 +1116,9 @@ export class PixelEditorView {
         { value: 'spritesheet', label: categoryLabel('spritesheet') },
         { value: 'tileset', label: categoryLabel('tileset') },
       ],
-      this.mode === 'sprite' ? 'spritesheet' : 'tileset',
+      this.fixedCategory() ?? 'tileset',
     );
-    if (this.mode === 'sprite') this.categorySelect.disabled = true;
+    if (this.mode !== 'pixel') this.categorySelect.disabled = true;
     this.tagsInput = textInput(
       { placeholder: 'ej.: personaje, héroe, 16x16', 'aria-label': 'Etiquetas' },
     );
@@ -1133,12 +1203,18 @@ export class PixelEditorView {
           this.nameInput,
           this.mode === 'sprite'
             ? 'Se guarda en la categoría Personajes; los spritesheets de 48×64 se aplican como sprite del protagonista desde la Biblioteca.'
-            : 'Los tilesets de 64×32 y spritesheets de 48×64 se pueden aplicar al proyecto desde la Biblioteca.',
+            : this.mode === 'tileset'
+              ? 'Se guarda en la categoría Tilesets; los tilesets de 64×32 se aplican al mapa desde la Biblioteca.'
+              : 'Los tilesets de 64×32 y spritesheets de 48×64 se pueden aplicar al proyecto desde la Biblioteca.',
         ),
         field(
           'Categoría',
           this.categorySelect,
-          this.mode === 'sprite' ? 'Los spritesheets de personaje se guardan en la categoría Personajes.' : undefined,
+          this.mode === 'sprite'
+            ? 'Los spritesheets de personaje se guardan en la categoría Personajes.'
+            : this.mode === 'tileset'
+              ? 'Los tilesets se guardan en la categoría Tilesets.'
+              : undefined,
         ),
         field('Etiquetas', this.tagsInput, 'Separadas por comas (máximo 8).'),
         field('Descripción', this.descriptionInput),
@@ -1171,7 +1247,7 @@ export class PixelEditorView {
     this.frameClipboard = null;
     this.previewDirection = 'down';
     this.previewStep = 0;
-    if (this.mode === 'sprite') {
+    if (this.mode !== 'pixel') {
       // Rejilla inicial: 16×16 (hoja de personaje 48×64) o la sugerida para
       // la hoja; si no hay rejilla útil, la imagen entera como un fotograma.
       this.spriteGrid = isCharacterSheetSize(doc.width, doc.height)
@@ -1192,6 +1268,7 @@ export class PixelEditorView {
 
   private openPreset(kind: NewPreset, confirmDirty: boolean): void {
     if (this.mode === 'sprite' && kind !== 'spritesheet') return;
+    if (this.mode === 'tileset' && kind !== 'tileset') return;
     if (confirmDirty && !this.confirmDiscardChanges()) {
       this.syncSourceSelect();
       return;
@@ -1291,11 +1368,8 @@ export class PixelEditorView {
     this.sourceName = file.name;
     this.nameInput.value = inspection.info.displayName;
     this.categorySelect.value =
-      this.mode === 'sprite'
-        ? 'spritesheet'
-        : inspection.info.defaultCategory === 'tileset'
-          ? 'tileset'
-          : 'spritesheet';
+      this.fixedCategory() ??
+      (inspection.info.defaultCategory === 'tileset' ? 'tileset' : 'spritesheet');
     this.tagsInput.value = '';
     this.descriptionInput.value = '';
     this.setStatus('', null);
@@ -1429,7 +1503,7 @@ export class PixelEditorView {
     this.editingBuiltin = item.origin === 'builtin';
     this.sourceName = item.name;
     this.nameInput.value = item.name;
-    this.categorySelect.value = this.mode === 'sprite' ? 'spritesheet' : item.category;
+    this.categorySelect.value = this.fixedCategory() ?? item.category;
     this.tagsInput.value = item.tags.join(', ');
     this.descriptionInput.value = item.description;
 
@@ -1443,7 +1517,9 @@ export class PixelEditorView {
     this.options.onLog?.(
       this.mode === 'sprite'
         ? `Editando spritesheet «${item.name}» (${gridLabel(this.spriteGrid)}).`
-        : item.origin === 'imported'
+        : this.mode === 'tileset'
+          ? `Editando tileset «${item.name}» (${this.gridLabelText()}).`
+          : item.origin === 'imported'
           ? `Editando recurso importado «${item.name}».`
           : item.modified
             ? `Editando versión modificada de «${item.name}».`
@@ -1458,10 +1534,12 @@ export class PixelEditorView {
     const presetDefinitions =
       this.mode === 'sprite'
         ? [{ value: 'new:spritesheet', label: PRESETS.spritesheet.label }]
-        : [
-            { value: 'new:tileset', label: PRESETS.tileset.label },
-            { value: 'new:spritesheet', label: PRESETS.spritesheet.label },
-          ];
+        : this.mode === 'tileset'
+          ? [{ value: 'new:tileset', label: PRESETS.tileset.label }]
+          : [
+              { value: 'new:tileset', label: PRESETS.tileset.label },
+              { value: 'new:spritesheet', label: PRESETS.spritesheet.label },
+            ];
     const definitions: { readonly value: string; readonly label: string }[] = [
       ...(this.sourceValue === 'file:local'
         ? [{ value: 'file:local', label: `${this.sourceName} · archivo local` }]
@@ -1569,13 +1647,13 @@ export class PixelEditorView {
   private syncGridInputs(): void {
     if (this.frameWidthInput) this.frameWidthInput.value = String(this.spriteGrid.frameWidth);
     if (this.frameHeightInput) this.frameHeightInput.value = String(this.spriteGrid.frameHeight);
-    if (this.gridInfoEl) this.gridInfoEl.textContent = gridLabel(this.spriteGrid);
+    if (this.gridInfoEl) this.gridInfoEl.textContent = this.gridLabelText();
   }
 
   /** Aplica la rejilla escrita en los campos de ancho/alto del fotograma. */
   private applyGridFromInputs(): void {
     const doc = this.doc;
-    if (!doc || !this.isSpriteSheet()) return;
+    if (!doc || !this.isGridDocument()) return;
     const widthInput = this.frameWidthInput;
     const heightInput = this.frameHeightInput;
     if (!widthInput || !heightInput) return;
@@ -1606,7 +1684,7 @@ export class PixelEditorView {
     this.previewStep = 0;
     if (isCharacterGrid(next)) this.previewDirection = directionForFrame(this.activeFrame);
     this.syncGridInputs();
-    const message = `Rejilla aplicada: ${gridLabel(next)}.`;
+    const message = `Rejilla aplicada: ${this.mode === 'tileset' ? gridLabelWithUnit(next, 'tiles') : gridLabel(next)}.`;
     this.setStatus(message, 'ok');
     this.options.onLog?.(message, 'info');
     this.renderAll();
@@ -1618,7 +1696,7 @@ export class PixelEditorView {
     const container = this.frameGridEl;
     if (!container) return;
     const grid = this.spriteGrid;
-    const sheet = this.isSpriteSheet();
+    const sheet = this.isGridDocument();
     this.frameGridKey = sheet
       ? `${grid.frameWidth}x${grid.frameHeight}:${grid.columns}x${grid.rows}`
       : 'none';
@@ -1628,7 +1706,7 @@ export class PixelEditorView {
     container.classList.toggle('is-generic', sheet && !isCharacterGrid(grid));
     if (!sheet) return;
     const makeButton = (index: number, numText: string): HTMLElement => {
-      const label = frameLabelInGrid(grid, index);
+      const label = this.frameLabelText(index);
       const thumb = el('canvas', {
         class: 'px-frame-thumb',
         attrs: {
@@ -1644,8 +1722,8 @@ export class PixelEditorView {
           attrs: {
             type: 'button',
             'aria-pressed': 'false',
-            'aria-label': `Fotograma ${label}`,
-            title: `Fotograma ${label}`,
+            'aria-label': label,
+            title: label,
           },
         },
         thumb,
@@ -1656,7 +1734,7 @@ export class PixelEditorView {
       this.frameThumbCanvases[index] = thumb;
       return button;
     };
-    if (isCharacterGrid(grid)) {
+    if (this.usesWalkPreview()) {
       for (const direction of SPRITE_DIRECTIONS) {
         const row = el('div', { class: 'px-frame-row' });
         row.append(el('span', { class: 'px-frame-row-label', text: SPRITE_DIRECTION_LABELS[direction] }));
@@ -1677,7 +1755,7 @@ export class PixelEditorView {
   /** Actualiza la tira de fotogramas, sus miniaturas, la rejilla y la vista previa (solo modo sprite). */
   private renderSpritePanel(): void {
     if (!this.spritePanel) return;
-    const sheet = this.isSpriteSheet();
+    const sheet = this.isGridDocument();
     const grid = this.spriteGrid;
     const key = sheet
       ? `${grid.frameWidth}x${grid.frameHeight}:${grid.columns}x${grid.rows}`
@@ -1685,9 +1763,9 @@ export class PixelEditorView {
     if (key !== this.frameGridKey) this.rebuildFrameGrid();
     const composite = sheet && this.doc ? compositeDocument(this.doc) : null;
     if (this.spriteActiveLabel) {
-      this.spriteActiveLabel.textContent = sheet ? frameLabelInGrid(grid, this.activeFrame) : '—';
+      this.spriteActiveLabel.textContent = sheet ? this.activeFrameLabel() : '—';
     }
-    if (this.gridInfoEl) this.gridInfoEl.textContent = sheet ? gridLabel(grid) : '—';
+    if (this.gridInfoEl) this.gridInfoEl.textContent = sheet ? this.gridLabelText() : '—';
     if (this.frameWidthInput) this.frameWidthInput.disabled = !sheet;
     if (this.frameHeightInput) this.frameHeightInput.disabled = !sheet;
     if (this.frameGridApplyBtn) this.frameGridApplyBtn.disabled = !sheet;
@@ -1720,7 +1798,7 @@ export class PixelEditorView {
     if (this.frameCopyBtn) this.frameCopyBtn.disabled = !sheet;
     if (this.framePasteBtn) this.framePasteBtn.disabled = !sheet || !clipboardMatches;
     if (this.frameClearBtn) this.frameClearBtn.disabled = !sheet;
-    const character = sheet && isCharacterGrid(grid);
+    const character = sheet && this.usesWalkPreview();
     if (this.previewDirsEl) this.previewDirsEl.hidden = !character;
     for (const [direction, button] of this.previewDirectionButtons) {
       const active = character && direction === this.previewDirection;
@@ -1739,6 +1817,7 @@ export class PixelEditorView {
   /** Fotograma que muestra la vista previa según el modo y el paso actual. */
   private previewFrameIndex(): number {
     const grid = this.spriteGrid;
+    if (this.mode === 'tileset') return this.activeFrame;
     if (isCharacterGrid(grid)) {
       return frameAtStep(this.previewDirection, this.previewPlaying ? this.previewStep : 0);
     }
@@ -1764,7 +1843,7 @@ export class PixelEditorView {
     context.fillStyle = this.checkerPattern(context);
     context.fillRect(0, 0, canvas.width, canvas.height);
     const doc = this.doc;
-    if (!doc || !this.isSpriteSheet()) return;
+    if (!doc || !this.isGridDocument()) return;
     const grid = this.spriteGrid;
     const composite = compositeDocument(doc);
     const frame = extractFrameInGrid(composite, grid, this.previewFrameIndex());
@@ -1783,6 +1862,17 @@ export class PixelEditorView {
     clamped.set(frame.data);
     sourceContext.clearRect(0, 0, grid.frameWidth, grid.frameHeight);
     sourceContext.putImageData(new ImageData(clamped, grid.frameWidth, grid.frameHeight), 0, 0);
+    if (this.mode === 'tileset') {
+      // Vista previa de tileset: el tile activo repetido en mosaico para
+      // comprobar cómo se ve al construir un mapa.
+      const pattern = context.createPattern(this.previewSourceCanvas, 'repeat');
+      if (pattern) {
+        context.imageSmoothingEnabled = false;
+        context.fillStyle = pattern;
+        context.fillRect(0, 0, canvas.width, canvas.height);
+      }
+      return;
+    }
     const scale = Math.min(canvas.width / grid.frameWidth, canvas.height / grid.frameHeight);
     const drawWidth = grid.frameWidth * scale;
     const drawHeight = grid.frameHeight * scale;
@@ -1818,7 +1908,7 @@ export class PixelEditorView {
   }
 
   private setActiveFrame(index: number): void {
-    if (!this.isSpriteSheet()) return;
+    if (!this.isGridDocument()) return;
     const safe = clamp(Math.trunc(index), 0, gridFrameCount(this.spriteGrid) - 1);
     this.activeFrame = safe;
     if (isCharacterGrid(this.spriteGrid)) this.previewDirection = directionForFrame(safe);
@@ -1831,8 +1921,7 @@ export class PixelEditorView {
 
   private setPreviewDirection(direction: SpriteDirection): void {
     if (
-      !this.isSpriteSheet() ||
-      !isCharacterGrid(this.spriteGrid) ||
+      !this.usesWalkPreview() ||
       this.previewDirection === direction
     ) {
       return;
@@ -2225,7 +2314,7 @@ export class PixelEditorView {
 
     // Modo spritesheet: tocar otro fotograma lo selecciona en lugar de pintar
     // (la herramienta Selección sí sigue para seleccionar en la hoja completa).
-    if (this.isSpriteSheet()) {
+    if (this.isGridDocument()) {
       const hitFrame = frameAtCellInGrid(this.spriteGrid, cell.x, cell.y);
       if (hitFrame !== null && hitFrame !== this.activeFrame) {
         this.setActiveFrame(hitFrame);
@@ -2803,10 +2892,6 @@ export class PixelEditorView {
   // Fotogramas del spritesheet (modo sprite)
   // -------------------------------------------------------------------------
 
-  private activeFrameLabel(): string {
-    return frameLabelInGrid(this.spriteGrid, this.activeFrame);
-  }
-
   private flipFrameAction(horizontal: boolean): void {
     const doc = this.doc;
     const active = this.activeBuffer();
@@ -2820,7 +2905,7 @@ export class PixelEditorView {
     this.pushUndo(snapshot);
     this.refreshDirtyFromData();
     this.setStatus(
-      `Fotograma «${this.activeFrameLabel()}» volteado ${horizontal ? 'horizontalmente' : 'verticalmente'}.`,
+      `${this.frameDescription()} volteado ${horizontal ? 'horizontalmente' : 'verticalmente'}.`,
       'ok',
     );
     this.renderAll();
@@ -2834,7 +2919,7 @@ export class PixelEditorView {
     const frame = extractFrameInGrid(active, this.spriteGrid, this.activeFrame);
     if (!frame) return;
     this.frameClipboard = frame;
-    this.setStatus(`Fotograma «${this.activeFrameLabel()}» copiado.`, 'ok');
+    this.setStatus(`${this.frameDescription()} copiado.`, 'ok');
     this.renderSpritePanel();
     this.emitState();
   }
@@ -2849,7 +2934,7 @@ export class PixelEditorView {
       clipboard.width !== this.spriteGrid.frameWidth ||
       clipboard.height !== this.spriteGrid.frameHeight
     ) {
-      const message = `El fotograma copiado mide ${clipboard.width}×${clipboard.height} px y la rejilla actual usa ${this.spriteGrid.frameWidth}×${this.spriteGrid.frameHeight} px.`;
+      const message = `El ${this.mode === 'tileset' ? 'tile' : 'fotograma'} copiado mide ${clipboard.width}×${clipboard.height} px y la rejilla actual usa ${this.spriteGrid.frameWidth}×${this.spriteGrid.frameHeight} px.`;
       this.setStatus(message, 'error');
       this.emitState();
       return;
@@ -2858,7 +2943,7 @@ export class PixelEditorView {
     if (!writeFrameInGrid(active, this.spriteGrid, this.activeFrame, clipboard)) return;
     this.pushUndo(snapshot);
     this.refreshDirtyFromData();
-    this.setStatus(`Fotograma pegado en «${this.activeFrameLabel()}».`, 'ok');
+    this.setStatus(`Contenido pegado en ${this.frameDescription()}.`, 'ok');
     this.renderAll();
     this.emitState();
   }
@@ -2870,12 +2955,12 @@ export class PixelEditorView {
     if (!doc || !active || !rect) return;
     const snapshot = snapshotDocument(doc);
     if (!clearFrameInGrid(active, this.spriteGrid, this.activeFrame)) {
-      this.setStatus(`El fotograma «${this.activeFrameLabel()}» ya está vacío.`, null);
+      this.setStatus(`${this.frameDescription()} ya está vacío.`, null);
       return;
     }
     this.pushUndo(snapshot);
     this.refreshDirtyFromData();
-    this.setStatus(`Fotograma «${this.activeFrameLabel()}» vaciado.`, 'ok');
+    this.setStatus(`${this.frameDescription()} vaciado.`, 'ok');
     this.renderAll();
     this.emitState();
   }
@@ -2990,7 +3075,7 @@ export class PixelEditorView {
       this.savedData = savedBytes;
       this.dirty = !bytesEqual(savedBytes, compositeDocument(targetDoc).data);
       this.nameInput.value = item.name;
-      this.categorySelect.value = this.mode === 'sprite' ? 'spritesheet' : item.category;
+      this.categorySelect.value = this.fixedCategory() ?? item.category;
       this.tagsInput.value = item.tags.join(', ');
       this.descriptionInput.value = item.description;
       this.updateModeUi();

@@ -86,3 +86,11 @@ Una tarea solo se considera terminada si:
 - las pruebas relevantes pasan;
 - los errores conocidos están documentados;
 - se actualiza el registro de desarrollo.
+
+## Verificación manual pendiente del editor de tilesets (Fase 4, D-022)
+1. Abrir la pestaña **Tileset**: aparece un tileset nuevo 64×32 con la rejilla 4×2 de tiles de 16×16 («Tile 1» resaltado y el resto atenuado), el selector «Tileset» lista todos los PNG de la biblioteca además del lienzo nuevo, la categoría está fijada en Tilesets y el Inspector muestra modo «Editor de tilesets», tile activo y rejilla.
+2. Tocar otro tile en el lienzo o en el panel «Tiles»: debe quedar activo (solo ese tile se edita con lápiz, figuras, relleno y simetría); la selección y las capas siguen actuando sobre la hoja completa.
+3. Acciones del tile: voltear ↔ y ↕, copiar, pegar en otro tile (si coincide el tamaño) y vaciar, con deshacer/rehacer; la vista previa en mosaico debe actualizarse al cambiar de tile o editarlo.
+4. Abrir el tileset incluido 64×32 de la biblioteca (selector o «Abrir en editor de tilesets»): editar un tile y «Guardar cambios» debe actualizar el mismo recurso (sin crear otro; los incluidos quedan como «Incluido · modificado» y se pueden restaurar); recargar y comprobar la persistencia. Si el tileset está en uso en el mapa, el juego debe reiniciarse conservando la posición y el editor de mapas debe dibujar los tiles nuevos al volver a la pestaña Mapa.
+5. Rejilla: importar un PNG de tileset de otro tamaño (p. ej. 96×64 o 128×128, ≤ 512 px) como borrador nuevo; comprobar la rejilla sugerida, cambiar «Ancho»/«Alto» y pulsar «Aplicar rejilla» sin alterar los píxeles, y que los valores inválidos se rechazan con aviso. Guardar el recurso: conserva su tamaño y aparece en la biblioteca; un tileset 64×32 se puede aplicar al mapa y otro tamaño no (bloqueo por ranura). Exportar produce un PNG del mismo tamaño que, reabierto, conserva la imagen.
+6. Límites: un PNG de más de 512 px por lado se rechaza con un mensaje claro; «Abrir en editor de tilesets» aparece para cualquier PNG y los audios no lo muestran. Verificar el comportamiento táctil en vertical y horizontal.

@@ -180,8 +180,14 @@ export function sheetMatchesGrid(sheet: PixelBuffer, grid: SpriteGrid): boolean 
   );
 }
 
+export type GridUnit = 'fotogramas' | 'tiles';
+
+export function gridLabelWithUnit(grid: SpriteGrid, unit: GridUnit): string {
+  return `${grid.frameWidth}×${grid.frameHeight} px · ${grid.columns}×${grid.rows} (${gridFrameCount(grid)} ${unit})`;
+}
+
 export function gridLabel(grid: SpriteGrid): string {
-  return `${grid.frameWidth}×${grid.frameHeight} px · ${grid.columns}×${grid.rows} (${gridFrameCount(grid)} fotogramas)`;
+  return gridLabelWithUnit(grid, 'fotogramas');
 }
 
 export function isCharacterSheetSize(width: number, height: number): boolean {

@@ -76,6 +76,8 @@ export interface LibraryViewOptions {
   readonly onEditInEditor?: (itemId: string) => void;
   /** Abre un PNG en el editor de sprites (pestana Sprite) con rejilla de fotogramas. */
   readonly onEditSprite?: (itemId: string) => void;
+  /** Abre un PNG en el editor de tilesets (pestana Tileset) con rejilla de tiles. */
+  readonly onEditTileset?: (itemId: string) => void;
   /** Un recurso incluido restaurado a su version original (p. ej. para reiniciar el juego). */
   readonly onResourceReverted?: (item: LibraryItem) => void;
 }
@@ -684,6 +686,17 @@ export class LibraryView {
         this.options.onEditSprite?.(item.id);
       });
       buttons.push(spriteButton);
+    }
+    if (this.options.onEditTileset) {
+      const tilesetButton = el('button', {
+        class: 'btn btn-small lib-edit-tileset',
+        text: 'Abrir en editor de tilesets',
+        attrs: { type: 'button' },
+      });
+      tilesetButton.addEventListener('click', () => {
+        this.options.onEditTileset?.(item.id);
+      });
+      buttons.push(tilesetButton);
     }
     if (this.options.onEditInEditor) {
       const pixelButton = el('button', {
