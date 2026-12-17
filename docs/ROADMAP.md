@@ -61,6 +61,7 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 **Estado:** IMPLEMENTADO (2026-12-16). Evidencia: `npm run typecheck` sin errores; `npm test` 12 archivos / 139 pruebas en verde (nuevas pruebas de operaciones puras del editor, validación de conexiones, colisiones multicapa, migración v1→v2, `MemoryProjectStore` y salida por bordes); `npm run build` correcto; servidor Vite de desarrollo sirve la aplicación (200). **Verificación pendiente:** comprobar manualmente en el móvil el flujo completo (crear/pintar/borrar/capas/zoom, selección y pegado, colisiones, NPC/carteles/inicio, conexiones, guardar, recargar y probar en Jugar) porque Termux no tiene navegador automatizable; lista en `docs/TESTING.md`.
 
 ## Fase 4 — Editores gráficos y audio
+- [ ] Rediseño de interfaz tipo Unity (D-016): paneles Jerarquía/Viewport/Inspector/Recursos-Console en escritorio y cajones en móvil.
 - [ ] Editor de pixel art.
 - [ ] Editor de sprites.
 - [ ] Editor de animaciones.

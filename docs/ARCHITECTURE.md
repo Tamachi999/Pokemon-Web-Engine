@@ -185,3 +185,10 @@ Puntos de arquitectura previstos (sin código todavía):
 4. "Guardar" valida, persiste el proyecto base en IndexedDB (`projects`), lo convierte en el proyecto vigente con los ajustes aplicados, borra la partida guardada y remonta Phaser en segundo plano. "Probar mapa" hace lo mismo y además cambia a la pestaña Jugar montando la escena con `startMapId` en el mapa seleccionado. "Descartar" recarga el borrador desde el proyecto guardado.
 5. En ejecución, `RpgScene.loadMap()` crea una capa de tilemap por cada capa del mapa (con colisiones en todas y límites físicos al tamaño del mapa). Al avanzar sobre la casilla de un borde con conexión en esa dirección, `travelThrough()` reconstruye capas, NPCs, colisionadores y límites del mapa destino, coloca al jugador en la casilla destino mirando en la dirección de salida y conserva flags y música. El snapshot guarda el `mapId` actual.
 6. La vista de biblioteca sigue mostrando el proyecto efectivo (`baseProject` editado + overrides); aplicar o restaurar ajustes reinicia el juego conservando la posición e ignora los cambios sin guardar del editor (el borrador permanece en memoria).
+
+## 16. Interfaz planificada de la Fase 4 (D-016)
+
+La interfaz actual de pestañas es funcional y mobile-first, no la definitiva. Al iniciar la Fase 4 se rediseñará el shell hacia un espacio de trabajo tipo Unity, sin dependencias nuevas y sin cambiar los contratos de la lógica pura:
+- **Escritorio/tablet:** paneles acoplados con CSS Grid — Jerarquía (mapas, capas, NPCs, eventos), Viewport central (canvas del editor o Phaser), Inspector (propiedades del elemento seleccionado) y Recursos/Consola (biblioteca, validación y mensajes).
+- **Teléfono:** los mismos paneles como cajones o pestañas desplegables; el viewport conserva el área principal.
+- `MapEditorView`, `LibraryView` y `StudioApp` se adaptarán de forma progresiva; el estado del layout es preferencia de UI (`localStorage`), nunca dato de proyecto.

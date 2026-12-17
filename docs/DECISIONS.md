@@ -105,6 +105,18 @@ Se crean solo los módulos con contenido real: `src/app/` (UI), `src/engine/` (a
 - **Motor:** `RpgScene` crea una capa de tilemap por cada capa del mapa con colisiones en todas ellas y aplica límites físicos al tamaño del mapa. Las conexiones se activan al pisar la casilla del borde correspondiente mientras se avanza en esa dirección: se reconstruyen capas/NPCs/colisiones del mapa destino conservando flags y música, y el jugador aparece en la casilla destino mirando en la dirección de salida. El snapshot guarda el `mapId` actual, por lo que se puede guardar y recargar en cualquier mapa conectado.
 **Consecuencias:** los proyectos v1 guardados en el futuro se migran automáticamente; los proyectos v2 con recursos importados solo cargan si esos recursos siguen en la biblioteca. El editor no incluye deshacer/rehacer ni exportación (Fases 4 y 7). La UI y el canvas no se pueden probar automatizadamente en Termux: la lógica pura (operaciones, validador, almacén en memoria, conexiones y transiciones de datos) se cubre con Vitest y la verificación visual/interactiva queda pendiente de prueba manual en móvil.
 
+## D-016 — Interfaz de escritorio tipo Unity a partir de la Fase 4
+**Estado:** CONFIRMADA (2026-12-16)  
+**Contexto:** la Fase 3 cerró un shell mobile-first por pestañas (`Jugar / Mapa / Biblioteca`) con paneles apilados dentro de Mapa. Es funcional en teléfono, pero las Fases 4–6 añadirán editores gráficos, de audio, de criaturas, de eventos y de mundos con muchas herramientas a la vez. El usuario quiere evolucionar hacia una interfaz tipo Unity (paneles acoplados, jerarquía, viewport, inspector y recursos/consola). `MASTER_PLAN.md` ya fija interfaz web que prioriza ordenador y se adapta a tablet y teléfono.  
+**Alternativas:** rediseñar ya en la Fase 3 (descartado: retrasaría la verificación del editor de mapas y aún hay pocos paneles); mantener pestañas para siempre (descartado: no escala a los editores de las Fases 4–6); añadir librerías de docking/gestión de paneles (descartado: dependencia nueva injustificada; el DOM actual con CSS Grid/Flex y eventos de puntero cubre el layout).  
+**Decisión:**
+- El shell se rediseñará al inicio de la **Fase 4**, antes o junto con los editores gráficos, manteniendo el motor y la lógica pura sin cambios de contrato.
+- **Escritorio/tablet (pantallas anchas):** espacio de trabajo con paneles acoplados tipo Unity: **Jerarquía** (mapas, capas, NPCs, eventos), **Viewport** central (canvas del editor o juego), **Inspector** (propiedades del elemento seleccionado) y **Recursos/Consola** (biblioteca, validación y mensajes). Paneles redimensionables o colapsables con CSS y punteros; sin dependencias externas.
+- **Teléfono:** los mismos paneles como cajones/pestañas desplegables para no sacrificar el uso táctil; el viewport ocupa el espacio principal.
+- Las pestañas actuales (`Jugar / Mapa / Biblioteca`) se conservan hasta que el nuevo shell esté operativo; `MapEditorView`, `LibraryView` y `StudioApp` se adaptan progresivamente sin reescribir las operaciones puras.
+- No se instalan librerías de UI ni de docking. El estado del layout (panel activo, tamaños) es preferencia de UI y puede guardarse en `localStorage`, nunca datos de proyecto.
+**Consecuencias:** la interfaz actual no es la definitiva; la Fase 4 incluye el rediseño como tarea previa o paralela a los editores. La verificación de la Fase 3 sigue pendiente en móvil antes de iniciar la Fase 4.
+
 ## Plantilla para nuevas decisiones
 ### D-XXX — Título
 - Estado: PROPUESTA / CONFIRMADA / RECHAZADA

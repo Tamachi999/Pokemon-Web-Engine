@@ -8,6 +8,7 @@ Entorno web de desarrollo de videojuegos RPG 2D, basado en Phaser 4 y orientado 
 - **Fase 1 — Núcleo funcional:** implementada (prototipo jugable). Pendiente de confirmación visual en navegador real; ver `docs/DEVELOPMENT_LOG.md`.
 - **Fase 2 — Biblioteca:** implementada (búsqueda, filtros, miniaturas, carga bajo demanda, importación de PNG y audio con metadatos, uso de recursos en el proyecto). Pendiente de comprobación manual en el móvil; ver `docs/TESTING.md`.
 - **Fase 3 — Editor de mapas:** implementada (cuadrícula y zoom, capas, pintar/borrar, selección y copiar/pegar, colisiones, NPC/carteles/inicio, conexiones entre mapas, guardado en IndexedDB y vista previa con Phaser). Pendiente de comprobación manual en el móvil; ver `docs/TESTING.md`.
+- **Fase 4 — Editores gráficos y audio (planificación):** incluirá el rediseño de interfaz tipo Unity (paneles acoplados en escritorio y cajones en móvil) según D-016.
 
 Incluye: aplicación web oscura, Phaser 4.3.0 integrado, mapa de tiles 20x15, personaje animado en cuatro direcciones, movimiento con WASD/flechas, colisiones, cámara con seguimiento, NPC interactivo (Guía Bruno), cartel, música en bucle, efectos de sonido y guardado local versionado.
 

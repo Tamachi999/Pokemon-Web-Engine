@@ -163,5 +163,11 @@
 - **Verificación automática:** `npm run typecheck` sin errores; `npm test` 12 archivos / 139 pruebas en verde; `npm run build` correcto; servidor Vite de desarrollo responde 200.
 - **Verificación pendiente en móvil:** Termux no permite automatizar el navegador; falta recorrer manualmente la lista de la Fase 3 en `docs/TESTING.md` (editor táctil, guardado en IndexedDB, recarga, vista previa y transiciones entre mapas).
 
+## Sesión 10 — Interfaz tipo Unity planificada para la Fase 4 (2026-12-16)
+- Motivo: el usuario preguntó si la interfaz actual es la definitiva y expresó que pensaba en una interfaz estilo Unity.
+- **Decisión D-016 (CONFIRMADA):** la interfaz de pestañas actual no es la final; el rediseño tipo Unity se adopta al iniciar la **Fase 4**, no en la Fase 3. Escritorio/tablet con paneles acoplados (Jerarquía, Viewport, Inspector, Recursos/Consola) y móvil con cajones/pestañas desplegables; sin librerías de UI/docking nuevas; el estado del layout es preferencia de UI (`localStorage`).
+- **Documentación actualizada:** `docs/DECISIONS.md` (D-016), `docs/ROADMAP.md` (nueva tarea en Fase 4), `docs/ARCHITECTURE.md` (sección 16) y este registro.
+- **Código:** sin cambios; la Fase 3 sigue tal cual y pendiente de verificación manual en móvil.
+
 ## Próxima tarea concreta
-Confirmar manualmente la Fase 3 en el móvil siguiendo la lista de `docs/TESTING.md` (editor de mapas, guardado/recarga y vista previa con Phaser); tras verificar la aceptación ("un mapa creado visualmente se conserva y se ejecuta correctamente"), iniciar la Fase 4 del roadmap.
+Confirmar manualmente la Fase 3 en el móvil siguiendo la lista de `docs/TESTING.md` (editor de mapas, guardado/recarga y vista previa con Phaser); tras verificar la aceptación ("un mapa creado visualmente se conserva y se ejecuta correctamente"), iniciar la Fase 4 con el rediseño de interfaz tipo Unity (D-016).
