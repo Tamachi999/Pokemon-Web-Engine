@@ -48,7 +48,7 @@ npm run dev -- --host 0.0.0.0
 En ambos casos:
 - **Guardar**: conserva posición, dirección y progreso en el navegador (`localStorage`).
 - **Reiniciar**: borra el guardado y devuelve al punto de inicio.
-- **Espacio de trabajo (Fase 4):** en pantallas anchas se muestran paneles acoplados tipo Unity: **Jerarquía** (mapas; toca uno para abrirlo en el editor), **Viewport** (Jugar / Mapa / Biblioteca), **Inspector** (contexto del mapa, estado del juego o ajustes de biblioteca) y **Recursos y consola** (recursos del proyecto disponibles/faltantes y registro de mensajes). En móvil se abren como cajones con los botones Jerarquía / Inspector / Consola.
+- **Espacio de trabajo (Fase 4):** paneles acoplados tipo Unity: **Jerarquía** (mapas; toca uno para abrirlo en el editor), **Viewport** (Jugar / Mapa / Biblioteca), **Inspector** (contexto del mapa, estado del juego o ajustes de biblioteca) y **Recursos y consola** (recursos del proyecto disponibles/faltantes y registro de mensajes). Se ven a la vez en escritorio (≥ 1024 px) y en móvil en horizontal o tablet (600–1023 px); en vertical (< 600 px) se abren como cajones desde el dock inferior Jerarquía / Inspector / Consola.
 - Pestaña **Mapa**: editor visual de mapas (herramientas Pincel, Borrar, Seleccionar, Pegar, NPC, Cartel, Inicio, Colisiones y Mover vista). Mientras está abierta, el personaje no responde al teclado ni al táctil.
 - Pestaña **Biblioteca**: busca, filtra, marca favoritos, previsualiza, importa recursos y aplica música/sprite/tileset al proyecto. Mientras está abierta, el personaje no responde al teclado.
 

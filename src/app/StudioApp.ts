@@ -666,7 +666,7 @@ export class StudioApp {
       if (event.key === 'Escape' && this.openDrawer !== null) this.closeDrawer();
     });
     window.addEventListener('resize', () => {
-      if (window.innerWidth >= 1024 && this.openDrawer !== null) this.closeDrawer();
+      if (window.innerWidth >= 600 && this.openDrawer !== null) this.closeDrawer();
     });
   }
 

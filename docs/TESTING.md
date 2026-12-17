@@ -45,11 +45,11 @@ Verificar que las funcionalidades son reales, persistentes y compatibles, no sol
 10. Si IndexedDB no está disponible (p. ej. navegación privada/bloqueada), el editor debe mostrar el aviso de que los cambios solo durarán la sesión.
 
 ## Verificación manual del espacio de trabajo (Fase 4, D-016)
-1. En móvil (ancho < 1024 px), abrir la app y comprobar que el viewport (Jugar) ocupa el área principal y aparece la barra Jerarquía / Inspector / Consola. Abrir cada cajón, comprobar que se cierra con ✕, tocando el fondo y con Escape; comprobar que al cambiar de pestaña se cierra solo.
+1. En móvil vertical (ancho < 600 px), abrir la app y comprobar que el viewport (Jugar) ocupa el área principal y aparece el dock inferior Jerarquía / Inspector / Consola. Abrir cada cajón, comprobar que se cierra con ✕, tocando el fondo y con Escape; comprobar que al cambiar de pestaña se cierra solo.
 2. En Jerarquía, tocar un mapa (p. ej. el inicial o uno creado en la Fase 3): debe cambiar a la pestaña Mapa con ese mapa seleccionado; en el editor, editar algo y ver que el Inspector muestra mapa activo, tamaño, capas, entidad y «Cambios sin guardar».
 3. En Inspector, revisar Jugar (mapa inicial, mapas, recursos disponibles, partida guardada), Mapa (contexto y validación) y Biblioteca (incluidos/importados y ajustes aplicados). Comprobar que se actualiza al guardar partida, importar/eliminar un recurso o aplicar/restaurar un ajuste.
 4. En Recursos y consola, alternar Recursos (lista de recursos del proyecto con OK/Falta) y Consola (mensajes con hora; deben aparecer los avisos de guardado, ajustes, importación/eliminación y mensajes del juego).
-5. En escritorio/navegador ancho (≥ 1024 px), comprobar que se ven a la vez Jerarquía, Viewport, Inspector y Consola abajo, sin barra de cajones; redimensionar a ancho móvil y verificar que el layout cambia sin recargar.
+5. Girar el móvil a horizontal (600–1023 px) o usar una tablet: deben verse a la vez Jerarquía, Viewport, Inspector y Consola abajo, sin dock de cajones. En escritorio (≥ 1024 px), lo mismo con paneles más anchos; redimensionar entre los tres rangos (<600, 600–1023, ≥1024) y verificar que el layout cambia sin recargar.
 
 ## Flujos críticos
 1. Crear proyecto.
