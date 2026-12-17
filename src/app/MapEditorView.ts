@@ -183,6 +183,8 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+const MAX_MAP_UNDO = 40;
+
 export class MapEditorView {
   private draft: Project;
   private dirty = false;
@@ -202,6 +204,11 @@ export class MapEditorView {
     | { readonly clientX: number; readonly clientY: number; readonly scrollLeft: number; readonly scrollTop: number }
     | null = null;
   private entityForm: EntityFormState | null = null;
+  private undoStack: Project[] = [];
+  private redoStack: Project[] = [];
+  private strokeStartDraft: Project | null = null;
+  private undoBtn!: HTMLButtonElement;
+  private redoBtn!: HTMLButtonElement;
 
   private tilesetImageUrl: string | null = null;
   private tilesetImage: HTMLImageElement | null = null;
@@ -333,11 +340,23 @@ export class MapEditorView {
         'div',
         { class: 'ed-head-actions' },
         this.dirtyEl = el('span', { class: 'ed-dirty', text: 'Guardado' }),
+        this.undoBtn = el('button', {
+          class: 'btn btn-small',
+          text: '↶ Deshacer',
+          attrs: { type: 'button', 'aria-label': 'Deshacer el último cambio del mapa' },
+        }),
+        this.redoBtn = el('button', {
+          class: 'btn btn-small',
+          text: '↷ Rehacer',
+          attrs: { type: 'button', 'aria-label': 'Rehacer el último cambio deshecho' },
+        }),
         this.saveBtn = el('button', { class: 'btn btn-primary btn-small', text: 'Guardar', attrs: { type: 'button' } }),
         this.probeBtn = el('button', { class: 'btn btn-small', text: 'Probar mapa', attrs: { type: 'button' } }),
         this.discardBtn = el('button', { class: 'btn btn-small', text: 'Descartar', attrs: { type: 'button' } }),
       ),
     );
+    this.undoBtn.addEventListener('click', () => this.undo());
+    this.redoBtn.addEventListener('click', () => this.redo());
     this.saveBtn.addEventListener('click', () => void this.saveDraft(null));
     this.probeBtn.addEventListener('click', () => void this.saveDraft(this.mapId));
     this.discardBtn.addEventListener('click', () => this.discardDraft());
@@ -421,7 +440,7 @@ export class MapEditorView {
     deleteBtn.addEventListener('click', () => {
       const map = this.currentMap();
       if (!map) return;
-      if (!window.confirm(`¿Borrar el mapa «${map.name}»? Esta acción no se puede deshacer.`)) return;
+      if (!window.confirm(`¿Borrar el mapa «${map.name}»? Puedes recuperarlo con Deshacer mientras no guardes ni descartes.`)) return;
       const result = deleteMapFromProject(this.draft, this.mapId);
       if (!result.ok) {
         this.setStatus(result.error, 'error');
@@ -813,6 +832,7 @@ export class MapEditorView {
       this.setStatus(`No se aplicó: ${message}`, 'error');
       return message;
     }
+    this.pushUndo(this.draft);
     this.draft = project;
     this.dirty = true;
     if (statusText) this.setStatus(statusText, tone);
@@ -854,6 +874,8 @@ export class MapEditorView {
     this.saveBtn.disabled = !this.dirty;
     this.probeBtn.disabled = !this.dirty;
     this.discardBtn.disabled = !this.dirty;
+    if (this.undoBtn) this.undoBtn.disabled = this.undoStack.length === 0;
+    if (this.redoBtn) this.redoBtn.disabled = this.redoStack.length === 0;
     const map = this.currentMap();
     this.mapSelect.value = this.mapId;
     if (map) {
@@ -1411,6 +1433,7 @@ export class MapEditorView {
       case 'paint':
       case 'erase': {
         this.painting = true;
+        this.strokeStartDraft = this.draft;
         this.lastPaintCell = null;
         try {
           this.canvas.setPointerCapture(event.pointerId);
@@ -1494,11 +1517,69 @@ export class MapEditorView {
 
   private endCanvasPointer(): void {
     const wasDragging = this.dragStart !== null;
+    const strokeStart = this.strokeStartDraft;
+    this.strokeStartDraft = null;
     this.painting = false;
     this.lastPaintCell = null;
     this.dragStart = null;
     this.panStart = null;
+    // Un trazo completo (aunque pinte varias casillas) es una sola entrada de historial.
+    if (strokeStart !== null && strokeStart !== this.draft) {
+      this.pushUndo(strokeStart);
+      this.renderHeaderState();
+      this.notifyStateChange();
+    }
     if (wasDragging) this.render();
+  }
+
+  // -------------------------------------------------------------------------
+  // Deshacer / rehacer
+  // -------------------------------------------------------------------------
+
+  private pushUndo(previous: Project): void {
+    this.undoStack.push(previous);
+    if (this.undoStack.length > MAX_MAP_UNDO) this.undoStack.shift();
+    this.redoStack = [];
+  }
+
+  private undo(): void {
+    const previous = this.undoStack.pop();
+    if (!previous) return;
+    this.redoStack.push(this.draft);
+    this.adoptHistoryProject(previous, 'Último cambio deshecho.');
+  }
+
+  private redo(): void {
+    const next = this.redoStack.pop();
+    if (!next) return;
+    this.undoStack.push(this.draft);
+    this.adoptHistoryProject(next, 'Cambio rehecho.');
+  }
+
+  private adoptHistoryProject(project: Project, message: string): void {
+    this.draft = project;
+    const mapExists = this.draft.maps.some((map) => map.id === this.mapId);
+    if (!mapExists) {
+      this.mapId = this.draft.maps[0]?.id ?? '';
+      this.activeLayerId = this.initialLayerIdFor(this.mapId);
+    } else {
+      const map = this.currentMap();
+      if (map && !map.layers.some((layer) => layer.id === this.activeLayerId)) {
+        this.activeLayerId = map.layers[0]?.id ?? '';
+      }
+    }
+    this.selection = null;
+    this.clipboard = null;
+    this.entityForm = null;
+    this.dragStart = null;
+    this.panStart = null;
+    this.strokeStartDraft = null;
+    this.painting = false;
+    this.dirty = true;
+    this.setConnectionError(null);
+    this.setStatus(message, null);
+    this.syncMapInputs();
+    this.render();
   }
 
   private paintCell(x: number, y: number): void {
@@ -1934,6 +2015,9 @@ export class MapEditorView {
     this.panStart = null;
     this.painting = false;
     this.entityForm = null;
+    this.strokeStartDraft = null;
+    this.undoStack = [];
+    this.redoStack = [];
     this.dirty = false;
     this.setConnectionError(null);
     this.setStatus('Cambios sin guardar descartados.', null);

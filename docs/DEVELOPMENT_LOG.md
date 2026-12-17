@@ -247,5 +247,12 @@
 - **Verificación automática:** `npm run typecheck` sin errores; `npm test` 14 archivos / 177 pruebas en verde; `npm run build` correcto; servidor Vite 200.
 - **Pendientes:** verificación manual táctil en el móvil; agrupar tiles, autotiles, bordes y esquinas, terrenos, variantes, escena de prueba con varios tiles y persistir rejilla/metadatos.
 
+## Sesión 18 — Fase 4: deshacer/rehacer en el editor de mapas (2026-12-17)
+- **Motivo:** completar «Deshacer/rehacer donde corresponda» de la Fase 4; el editor de mapas era el único editor sin historial.
+- **Decisión (D-023):** pilas de instantáneas inmutables del borrador en `MapEditorView` (máx. 40), una entrada por trazo de pintura/borrado y una por operación confirmada; botones «↶ Deshacer»/«↷ Rehacer» en el encabezado.
+- **Archivos:** `src/app/MapEditorView.ts` (`undoStack`, `redoStack`, `strokeStartDraft`, `pushUndo`, `undo`, `redo`, `adoptHistoryProject`; `commitCandidate` y `endCanvasPointer` apilan; «Descartar» limpia el historial; el aviso de borrar mapa menciona Deshacer), `docs/DECISIONS.md` (D-023), `docs/ROADMAP.md`, este registro.
+- **Verificación automática:** `npm run typecheck` sin errores; `npm test` 14 archivos / 177 pruebas en verde; `npm run build` correcto; servidor Vite 200.
+- **Pendientes:** verificación manual en el móvil de deshacer/rehacer en mapa (pintar, pegar, redimensionar, borrar mapa y descartar).
+
 ## Próxima tarea concreta
-Comprobar en el móvil los editores de sprites y tilesets con la rejilla configurable (listas de `docs/TESTING.md`, sesiones 16 y 17) y después continuar la Fase 4 con el **editor de animaciones** (especificación 7.3) o completar el de tilesets (agrupar tiles, autotiles, bordes/esquinas, terrenos, variantes y escena de prueba), según lo que se necesite primero.
+Continuar la Fase 4 con el **editor de animaciones** (especificación 7.3): editar las animaciones del proyecto (clave, spritesheet, fotogramas, velocidad, repetición), línea de tiempo con miniaturas, onion skin, vista previa y exportación de spritesheet con metadatos.
