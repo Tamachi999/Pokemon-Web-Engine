@@ -8,7 +8,6 @@ import {
   type ResourceCategory,
   type ResourceFormat,
 } from '../assets/library';
-import { isCharacterSheetSize } from '../editor/spriteOps';
 import { categoryLabel } from '../library/catalog';
 import type { FavoritesStore } from '../library/favorites';
 import {
@@ -75,7 +74,7 @@ export interface LibraryViewOptions {
   readonly onLibraryChange?: (message: string) => void;
   /** Abre un recurso PNG en el editor de pixel art (pestana Pixel). */
   readonly onEditInEditor?: (itemId: string) => void;
-  /** Abre un spritesheet de personaje 48×64 en el editor de sprites (pestana Sprite). */
+  /** Abre un PNG en el editor de sprites (pestana Sprite) con rejilla de fotogramas. */
   readonly onEditSprite?: (itemId: string) => void;
   /** Un recurso incluido restaurado a su version original (p. ej. para reiniciar el juego). */
   readonly onResourceReverted?: (item: LibraryItem) => void;
@@ -675,12 +674,7 @@ export class LibraryView {
   private createEditButtons(item: LibraryItem): HTMLElement | null {
     if (item.format !== 'png') return null;
     const buttons: HTMLElement[] = [];
-    const dimensions = item.dimensions;
-    if (
-      this.options.onEditSprite &&
-      dimensions &&
-      isCharacterSheetSize(dimensions.width, dimensions.height)
-    ) {
+    if (this.options.onEditSprite) {
       const spriteButton = el('button', {
         class: 'btn btn-small btn-primary lib-edit-sprite',
         text: 'Abrir en editor de sprites',

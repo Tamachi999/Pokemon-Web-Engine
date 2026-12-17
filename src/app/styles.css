@@ -2471,12 +2471,67 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
 }
 
 .px-frame-thumb {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
   image-rendering: pixelated;
   border-radius: 4px;
   background: #cfd6df;
   flex: none;
+}
+
+.px-grid-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.px-grid-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.px-grid-field-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.px-grid-input {
+  width: 62px;
+  min-height: 34px;
+  padding: 4px 6px;
+  text-align: center;
+  font-size: 0.82rem;
+}
+
+.px-grid-apply {
+  min-height: 34px;
+  padding: 5px 9px;
+  font-size: 0.74rem;
+}
+
+.px-grid-info {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.px-frame-grid.is-generic {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 5px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.px-frame-grid.is-generic .px-frame-btn {
+  flex-direction: column;
+  gap: 2px;
+  min-height: 52px;
+  padding: 4px;
 }
 
 .px-frame-num {

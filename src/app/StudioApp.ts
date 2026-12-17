@@ -967,6 +967,7 @@ export class StudioApp {
         const frameRows: HTMLElement[] = [];
         if (isSprite && context.activeFrame) {
           frameRows.push(this.infoRow('Fotograma activo', context.activeFrame));
+          if (context.frameGrid) frameRows.push(this.infoRow('Rejilla', context.frameGrid));
           if (context.previewDirection) {
             frameRows.push(this.infoRow('Vista previa', context.previewDirection));
           }
@@ -974,12 +975,7 @@ export class StudioApp {
         nodes.push(
           el('p', { class: 'ws-kicker', text: isSprite ? 'Editor de sprites' : 'Editor de pixel art' }),
           el('p', { class: 'ws-project-name', text: context.sourceName }),
-          this.infoRow(
-            'Lienzo',
-            isSprite
-              ? `${context.width} × ${context.height} px (spritesheet 3×4)`
-              : `${context.width} × ${context.height} px`,
-          ),
+          this.infoRow('Lienzo', `${context.width} × ${context.height} px`),
           ...frameRows,
           this.infoRow(
             'Modo',
@@ -1003,7 +999,7 @@ export class StudioApp {
           el('p', {
             class: 'ws-hint',
             text: isSprite
-              ? 'Toca un fotograma en la hoja o en la lista, dibuja dentro de sus 16×16 px y usa la vista previa para comprobar la animación de caminar. Guardar actualiza el mismo spritesheet 48×64 de la biblioteca.'
+              ? 'Toca un fotograma en la hoja o en la lista, dibuja dentro del fotograma activo y ajusta la rejilla (ancho y alto del fotograma) si la hoja no es 48×64. La vista previa reproduce la animación de caminar o la fila activa; Guardar actualiza el mismo spritesheet de la biblioteca.'
               : 'Dibuja en el lienzo (con capas y selección) y pulsa Guardar para crear o actualizar el recurso PNG en la biblioteca; también puedes exportar el PNG o importar un archivo como lienzo nuevo.',
           }),
         );
