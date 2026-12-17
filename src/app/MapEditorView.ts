@@ -310,6 +310,74 @@ export class MapEditorView {
     this.selectMap(mapId, true);
   }
 
+  /** Borrador actual del proyecto (lo comparten los editores de mapa y animaciones). */
+  getDraftProject(): Project {
+    return this.draft;
+  }
+
+  /**
+   * Sustituye las animaciones del borrador (editor de animaciones) y declara en
+   * `resources` los spritesheets nuevos que referencien. Entra en el historial.
+   */
+  applyAnimations(
+    animations: Project['animations'],
+    message: string,
+  ): { readonly ok: true } | { readonly ok: false; readonly error: string } {
+    const referenced = new Set<string>(animations.map((animation) => animation.resourceId));
+    const extra = [...referenced].filter((id) => !this.draft.resources.includes(id));
+    const candidate: Project = {
+      ...this.draft,
+      resources: extra.length > 0 ? [...this.draft.resources, ...extra] : this.draft.resources,
+      animations,
+    };
+    const problem = this.commitCandidate(candidate, message);
+    if (problem !== null) return { ok: false, error: problem };
+    this.render();
+    return { ok: true };
+  }
+
+  /** Asigna las animaciones de caminar del protagonista en el borrador. */
+  applyPlayerWalkAnimations(
+    walk: Project['player']['walkAnimations'],
+    message: string,
+  ): { readonly ok: true } | { readonly ok: false; readonly error: string } {
+    const candidate: Project = {
+      ...this.draft,
+      player: { ...this.draft.player, walkAnimations: walk },
+    };
+    const problem = this.commitCandidate(candidate, message);
+    if (problem !== null) return { ok: false, error: problem };
+    this.render();
+    return { ok: true };
+  }
+
+  /** Recarga el borrador desde el proyecto base (tras importar un proyecto o descartar). */
+  reloadBaseProject(): void {
+    this.draft = this.options.getBaseProject();
+    if (!this.draft.maps.some((map) => map.id === this.mapId)) {
+      this.mapId = this.draft.startMapId || this.draft.maps[0]?.id || '';
+      this.activeLayerId = this.initialLayerIdFor(this.mapId);
+    } else {
+      const map = this.currentMap();
+      if (map && !map.layers.some((layer) => layer.id === this.activeLayerId)) {
+        this.activeLayerId = map.layers[0]?.id ?? '';
+      }
+    }
+    this.selection = null;
+    this.clipboard = null;
+    this.entityForm = null;
+    this.dragStart = null;
+    this.panStart = null;
+    this.strokeStartDraft = null;
+    this.painting = false;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.dirty = false;
+    this.setConnectionError(null);
+    this.syncMapInputs();
+    this.render();
+  }
+
   /** Aviso permanente (p. ej. si IndexedDB no está disponible y no se puede guardar de forma persistente). */
   showNotice(text: string): void {
     this.noticeEl.hidden = false;

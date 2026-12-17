@@ -254,5 +254,16 @@
 - **Verificación automática:** `npm run typecheck` sin errores; `npm test` 14 archivos / 177 pruebas en verde; `npm run build` correcto; servidor Vite 200.
 - **Pendientes:** verificación manual en el móvil de deshacer/rehacer en mapa (pintar, pegar, redimensionar, borrar mapa y descartar).
 
+## Sesión 19 — Fase 4: editor de animaciones (2026-12-17)
+- **Motivo:** continuar la Fase 4 con la especificación 7.3: línea de tiempo, fotogramas, onion skin, velocidad, repetición, vista previa, animaciones en cuatro direcciones y exportación de spritesheets con metadatos.
+- **Decisión (D-024):** las animaciones se editan sobre el borrador del proyecto (`project.animations`, formato v2 sin cambios) y se guardan/deshacen con el editor de mapas; la rejilla de la hoja es de sesión y la exportación genera una tira PNG horizontal y un JSON de metadatos.
+- **Lógica pura (`src/editor/animationOps.ts`):** `animationProblem`, `createAnimation`, `updateAnimation`, `removeAnimation`, `duplicateAnimation`, `uniqueAnimationKey`, `animationDurationMs`, `addAnimationFrame`, `removeAnimationFrame`, `moveAnimationFrame`, `setAnimationFrameAt`, `replaceAnimation`, `animationKeyPrefix`, `createWalkDirectionAnimations`, `directionSiblingsForAnimation`, `composeAnimationStrip` y `animationMetadata`. Nuevas 9 pruebas en `tests/unit/animationOps.test.ts`.
+- **Borrador (`src/app/MapEditorView.ts`):** métodos públicos `getDraftProject`, `applyAnimations` (declara en `resources` los spritesheets nuevos), `applyPlayerWalkAnimations` y `reloadBaseProject`; todos pasan por `commitCandidate` e historial D-023.
+- **Vista (`src/app/AnimationEditorView.ts`):** lista de animaciones, formulario (clave, spritesheet, rejilla ajustable, velocidad, bucle/repeticiones), línea de tiempo con miniaturas y mover/quitar, selector de fotogramas de la hoja para añadir/reemplazar, vista previa 128×128 con reproducción y onion skin, «Crear 4 direcciones», «Usar como caminar del protagonista», bloqueo al eliminar animaciones del protagonista y exportación PNG/JSON.
+- **Shell y estilos (`src/app/StudioApp.ts`, `src/app/styles.css`):** nueva pestaña **Animación** (`animation-view`), Inspector con contexto de animación, sincronización con el borrador al cambiar el mapa; estilos `.an-*`.
+- **Documentación:** D-024, `docs/ARCHITECTURE.md` (sección 20), `docs/ROADMAP.md`, `docs/TESTING.md`, `README.md` y este registro.
+- **Verificación automática:** `npm run typecheck` sin errores; `npm test` 15 archivos / 186 pruebas en verde; `npm run build` correcto; servidor Vite 200.
+- **Pendientes:** verificación manual en el móvil; importar animaciones desde JSON, umbral de transparencia y persistir rejilla/metadatos por recurso.
+
 ## Próxima tarea concreta
-Continuar la Fase 4 con el **editor de animaciones** (especificación 7.3): editar las animaciones del proyecto (clave, spritesheet, fotogramas, velocidad, repetición), línea de tiempo con miniaturas, onion skin, vista previa y exportación de spritesheet con metadatos.
+Continuar la Fase 4 con el **editor de audio** (especificación 7.5): importar y elegir audio de la biblioteca, reproducir con volumen, visualizar la forma de onda, recortar y guardar el recorte como recurso WAV, y asignar música por mapa.

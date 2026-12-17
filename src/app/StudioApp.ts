@@ -33,8 +33,9 @@ import { IndexedDbProjectStore } from '../storage/indexedDbProjectStore';
 import { LibraryView } from './LibraryView';
 import { MapEditorView } from './MapEditorView';
 import { PixelEditorView, type PixelSaveDraft } from './PixelEditorView';
+import { AnimationEditorView } from './AnimationEditorView';
 
-type StudioView = 'game' | 'map' | 'library' | 'pixel' | 'sprite' | 'tileset';
+type StudioView = 'game' | 'map' | 'library' | 'pixel' | 'sprite' | 'tileset' | 'animation';
 type DrawerPanel = 'hierarchy' | 'inspector' | 'console';
 type ConsoleTab = 'resources' | 'log';
 type LogTone = 'info' | 'ok' | 'error';
@@ -89,6 +90,7 @@ const APP_TEMPLATE = `
         <button type="button" class="tab" data-view="pixel" role="tab" aria-selected="false">Pixel</button>
         <button type="button" class="tab" data-view="sprite" role="tab" aria-selected="false">Sprite</button>
         <button type="button" class="tab" data-view="tileset" role="tab" aria-selected="false">Tileset</button>
+        <button type="button" class="tab" data-view="animation" role="tab" aria-selected="false">Animación</button>
       </nav>
       <div class="workspace-panel-toggles" role="group" aria-label="Mostrar u ocultar paneles">
         <button type="button" class="panel-visibility is-active" data-panel-visibility="hierarchy" aria-pressed="true">Jerarquía</button>
@@ -150,6 +152,7 @@ const APP_TEMPLATE = `
         <section class="library-view pixel-view" data-role="pixel-view" aria-label="Editor de pixel art" hidden></section>
         <section class="library-view pixel-view sprite-view" data-role="sprite-view" aria-label="Editor de sprites" hidden></section>
         <section class="library-view pixel-view tileset-view" data-role="tileset-view" aria-label="Editor de tilesets" hidden></section>
+        <section class="library-view animation-view" data-role="animation-view" aria-label="Editor de animaciones" hidden></section>
       </main>
       <aside class="panel panel-inspector" data-panel="inspector" aria-label="Inspector">
         <header class="panel-head">
@@ -195,6 +198,7 @@ export class StudioApp {
   private pixelEditorView: PixelEditorView | null = null;
   private spriteEditorView: PixelEditorView | null = null;
   private tilesetEditorView: PixelEditorView | null = null;
+  private animationEditorView: AnimationEditorView | null = null;
   private activeView: StudioView = 'game';
   private suppressReadyToast = false;
   private resetTouchDirections: () => void = () => undefined;
@@ -206,6 +210,7 @@ export class StudioApp {
   private pixelViewEl!: HTMLElement;
   private spriteViewEl!: HTMLElement;
   private tilesetViewEl!: HTMLElement;
+  private animationViewEl!: HTMLElement;
   private gameToolbar!: HTMLDivElement;
   private viewTabs: HTMLButtonElement[] = [];
   private hierarchyPanelEl!: HTMLDivElement;
@@ -249,6 +254,7 @@ export class StudioApp {
     this.pixelViewEl = this.mustQuery<HTMLElement>('[data-role="pixel-view"]');
     this.spriteViewEl = this.mustQuery<HTMLElement>('[data-role="sprite-view"]');
     this.tilesetViewEl = this.mustQuery<HTMLElement>('[data-role="tileset-view"]');
+    this.animationViewEl = this.mustQuery<HTMLElement>('[data-role="animation-view"]');
     this.gameToolbar = this.mustQuery<HTMLDivElement>('[data-role="game-toolbar"]');
     this.viewTabs = [...this.root.querySelectorAll<HTMLButtonElement>('[data-view]')];
     this.hierarchyPanelEl = this.mustQuery<HTMLDivElement>('[data-role="hierarchy-panel"]');
@@ -358,9 +364,33 @@ export class StudioApp {
         applyProjectOverrides(project, this.libraryService?.getOverrides() ?? EMPTY_OVERRIDES),
       getLibraryItems: () => this.libraryService?.items ?? [],
       saveProject: (project, previewMapId) => this.saveProjectFromEditor(project, previewMapId),
-      onStateChange: () => this.renderWorkspacePanels(),
+      onStateChange: () => {
+        this.animationEditorView?.syncFromProject();
+        this.renderWorkspacePanels();
+      },
     });
     this.mapEditorView.init();
+
+    this.animationEditorView = new AnimationEditorView(this.animationViewEl, {
+      getProject: () => this.mapEditorView?.getDraftProject() ?? this.baseProject,
+      getLibraryItems: () => this.libraryService?.items ?? [],
+      applyAnimations: (animations, message) =>
+        this.mapEditorView?.applyAnimations(animations, message) ?? {
+          ok: false,
+          error: 'El editor de mapas no está listo.',
+        },
+      applyPlayerWalk: (walk, message) =>
+        this.mapEditorView?.applyPlayerWalkAnimations(walk, message) ?? {
+          ok: false,
+          error: 'El editor de mapas no está listo.',
+        },
+      onLog: (message, tone) => {
+        this.appendLog(message, tone);
+        this.renderWorkspacePanels();
+      },
+      onStateChange: () => this.renderWorkspacePanels(),
+    });
+    this.animationEditorView.init();
 
     this.pixelEditorView = new PixelEditorView(this.pixelViewEl, {
       getService: () => this.libraryService,
@@ -519,7 +549,8 @@ export class StudioApp {
           view === 'library' ||
           view === 'pixel' ||
           view === 'sprite' ||
-          view === 'tileset'
+          view === 'tileset' ||
+          view === 'animation'
         ) {
           this.switchView(view);
         }
@@ -536,6 +567,7 @@ export class StudioApp {
     if (previous === 'map') this.mapEditorView?.onHide();
     if (previous === 'sprite') this.spriteEditorView?.onHide();
     if (previous === 'tileset') this.tilesetEditorView?.onHide();
+    if (previous === 'animation') this.animationEditorView?.onHide();
 
     this.gameView.hidden = view !== 'game';
     this.mapViewEl.hidden = view !== 'map';
@@ -543,6 +575,7 @@ export class StudioApp {
     this.pixelViewEl.hidden = view !== 'pixel';
     this.spriteViewEl.hidden = view !== 'sprite';
     this.tilesetViewEl.hidden = view !== 'tileset';
+    this.animationViewEl.hidden = view !== 'animation';
     this.gameToolbar.hidden = view !== 'game';
     for (const tab of this.viewTabs) {
       const active = tab.dataset.view === view;
@@ -555,6 +588,7 @@ export class StudioApp {
     if (view === 'pixel') this.pixelEditorView?.onShow();
     if (view === 'sprite') this.spriteEditorView?.onShow();
     if (view === 'tileset') this.tilesetEditorView?.onShow();
+    if (view === 'animation') this.animationEditorView?.onShow();
 
     if (view === 'game') {
       this.game?.setInputEnabled(true);
@@ -923,6 +957,32 @@ export class StudioApp {
           el('p', {
             class: 'ws-hint',
             text: 'Las propiedades del mapa, capas, NPC, carteles y conexiones se editan en los paneles del editor.',
+          }),
+        );
+      }
+    } else if (this.activeView === 'animation') {
+      const context = this.animationEditorView?.getContext() ?? null;
+      if (!context) {
+        nodes.push(
+          el('p', { class: 'ws-kicker', text: 'Editor de animaciones' }),
+          el('p', {
+            class: 'ws-hint',
+            text: 'No hay animaciones en el borrador del proyecto. Pulsa «Nueva» para crear una.',
+          }),
+        );
+      } else {
+        nodes.push(
+          el('p', { class: 'ws-kicker', text: 'Editor de animaciones' }),
+          el('p', { class: 'ws-project-name', text: context.animationKey }),
+          this.infoRow('Fotogramas', String(context.frames)),
+          this.infoRow('Velocidad', `${context.frameRate} fps`),
+          this.infoRow('Repetición', context.repeatLabel),
+          this.infoRow('Reproduciendo', context.playing ? 'Sí' : 'No'),
+          this.infoRow('Onion skin', context.onion ? 'Activado' : 'Desactivado'),
+          this.infoRow('Rejilla', context.gridLabel ?? '—'),
+          el('p', {
+            class: 'ws-hint',
+            text: 'Las animaciones viven en el borrador del proyecto: pulsa Guardar o Probar mapa en la pestaña Mapa para conservarlas.',
           }),
         );
       }
