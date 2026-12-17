@@ -9,7 +9,7 @@ import {
   sanitizeProjectOverrides,
   type ProjectOverrides,
 } from '../projects/overrides';
-import { builtinLibraryItems, toImportedItem } from './catalog';
+import { builtinLibraryItems, toBuiltinOverrideItem, toImportedItem } from './catalog';
 import { IMPORTED_RESOURCE_VERSION, type ImportedResourceRecord, type LibraryItem } from './model';
 import {
   MAX_AUDIO_SECONDS,
@@ -67,6 +67,8 @@ export class LibraryService {
   private readonly readBuiltinBytes: ((path: string) => Promise<Uint8Array | null>) | null;
   private readonly builtinHashes = new Map<string, string | null>();
   private importedItems: LibraryItem[] = [];
+  /** Versiones modificadas de recursos incluidos, indexadas por el ID incluido. */
+  private builtinOverrides = new Map<string, LibraryItem>();
   private overrides: ProjectOverrides = EMPTY_OVERRIDES;
   private persistent = true;
 
@@ -78,9 +80,13 @@ export class LibraryService {
     this.readBuiltinBytes = options.readBuiltinBytes ?? null;
   }
 
-  /** Recursos incluidos (orden del manifiesto) seguidos de los importados (mas recientes primero). */
+  /**
+   * Recursos incluidos (con su version modificada si existe) seguidos de los
+   * importados (mas recientes primero). Editar un incluido no crea otro recurso.
+   */
   get items(): readonly LibraryItem[] {
-    return [...builtinLibraryItems(), ...this.importedItems];
+    const builtins = builtinLibraryItems().map((item) => this.builtinOverrides.get(item.id) ?? item);
+    return [...builtins, ...this.importedItems];
   }
 
   getOverrides(): ProjectOverrides {
@@ -107,9 +113,21 @@ export class LibraryService {
       if (this.fallbackStore) this.store = this.fallbackStore;
     }
 
-    this.importedItems = records
-      .map((record) => this.toItem(record))
-      .sort((a, b) => (b.importedAt ?? '').localeCompare(a.importedAt ?? ''));
+    const builtinIds = new Set(builtinLibraryItems().map((item) => item.id));
+    const imported: LibraryItem[] = [];
+    const overrides = new Map<string, LibraryItem>();
+    for (const record of records) {
+      if (builtinIds.has(record.id)) {
+        const item = this.toBuiltinOverrideItem(record);
+        if (item) overrides.set(record.id, item);
+      } else {
+        imported.push(this.toItem(record));
+      }
+    }
+    this.builtinOverrides = overrides;
+    this.importedItems = imported.sort((a, b) =>
+      (b.importedAt ?? '').localeCompare(a.importedAt ?? ''),
+    );
     this.overrides = stored
       ? sanitizeProjectOverrides(stored, (resourceId) => this.findItem(resourceId) !== undefined)
       : EMPTY_OVERRIDES;
@@ -200,42 +218,11 @@ export class LibraryService {
     const existing = this.importedItems[index];
     if (!existing) return { ok: false, errors: ['El recurso ya no existe como importado en la biblioteca.'] };
 
-    const inspection = inspectResourceFile(request.bytes, request.fileName);
-    if (!inspection.ok) return { ok: false, errors: [inspection.error] };
-    if (inspection.info.format !== 'png') {
-      return { ok: false, errors: ['El editor de pixel art solo puede guardar recursos PNG.'] };
-    }
-
-    const metadataResult = validateImportMetadata(request.metadata, inspection.info);
-    if (!metadataResult.ok) return { ok: false, errors: metadataResult.errors };
-    const metadata = metadataResult.metadata;
-
-    const sha256 = sha256Hex(request.bytes);
-    // Se ignora el propio recurso para poder guardar sin cambios (mismo hash).
-    const duplicate = await this.findDuplicate(sha256, id);
-    if (duplicate) {
-      return { ok: false, errors: [`Este archivo ya existe en la biblioteca como «${duplicate.name}».`] };
-    }
-
-    // Copia sobre un ArrayBuffer propio para que el Blob sea valido tambien con bytes de otra vista.
-    const blobBytes = new Uint8Array(request.bytes.byteLength);
-    blobBytes.set(request.bytes);
-    const record: ImportedResourceRecord = {
-      origin: 'imported',
-      id: existing.id,
-      name: metadata.name,
-      category: metadata.category,
-      description: metadata.description,
-      tags: metadata.tags,
-      format: inspection.info.format,
-      version: existing.version,
-      ...(inspection.info.dimensions ? { dimensions: inspection.info.dimensions } : {}),
-      sizeBytes: request.bytes.byteLength,
-      sha256,
-      importedAt: existing.importedAt ?? new Date().toISOString(),
-      thumbnailDataUrl: request.thumbnailDataUrl,
-      blob: new Blob([blobBytes], { type: formatMimeType(inspection.info.format) }),
-    };
+    const validated = await this.buildUpdatedRecord(existing, id, request, {
+      importedId: id,
+    });
+    if (!validated.ok) return { ok: false, errors: validated.errors };
+    const record = validated.record;
 
     try {
       await this.store.put(record);
@@ -250,6 +237,118 @@ export class LibraryService {
     this.importedItems = [...this.importedItems.slice(0, index), item, ...this.importedItems.slice(index + 1)];
     if (existing.previewUrl !== item.previewUrl) this.releasePreviewUrl(existing.previewUrl);
     return { ok: true, item };
+  }
+
+  /**
+   * Guarda una version modificada de un recurso incluido con su mismo ID: en la
+   * biblioteca y en el proyecto sustituye al incluido hasta que se restaure.
+   */
+  async updateBuiltin(id: string, request: UpdateImportedRequest): Promise<ImportOutcome> {
+    const base = builtinLibraryItems().find((item) => item.id === id);
+    if (!base) {
+      return { ok: false, errors: ['El recurso no existe como incluido en la biblioteca.'] };
+    }
+    const existing = this.builtinOverrides.get(id) ?? base;
+    const validated = await this.buildUpdatedRecord(existing, id, request, {
+      builtinId: id,
+    });
+    if (!validated.ok) return { ok: false, errors: validated.errors };
+    const record = validated.record;
+
+    try {
+      await this.store.put(record);
+    } catch {
+      return {
+        ok: false,
+        errors: ['No se pudo guardar el recurso en el almacenamiento local del navegador.'],
+      };
+    }
+
+    const previous = this.builtinOverrides.get(id);
+    const item = this.toBuiltinOverrideItem(record);
+    if (!item) {
+      return { ok: false, errors: ['No se pudo preparar la version modificada del recurso.'] };
+    }
+    this.builtinOverrides.set(id, item);
+    if (previous?.previewUrl && previous.previewUrl !== item.previewUrl) {
+      this.releasePreviewUrl(previous.previewUrl);
+    }
+    return { ok: true, item };
+  }
+
+  /** Descarta la version modificada de un recurso incluido y devuelve el original. */
+  async restoreBuiltin(id: string): Promise<ImportOutcome> {
+    const base = builtinLibraryItems().find((item) => item.id === id);
+    if (!base) {
+      return { ok: false, errors: ['El recurso no existe como incluido en la biblioteca.'] };
+    }
+    const previous = this.builtinOverrides.get(id);
+    if (!previous) {
+      return { ok: false, errors: ['El recurso incluido no tiene cambios guardados.'] };
+    }
+
+    try {
+      await this.store.remove(id);
+    } catch {
+      return {
+        ok: false,
+        errors: ['No se pudo restaurar el recurso en el almacenamiento local del navegador.'],
+      };
+    }
+
+    this.builtinOverrides.delete(id);
+    this.releasePreviewUrl(previous.previewUrl);
+    return { ok: true, item: base };
+  }
+
+  private async buildUpdatedRecord(
+    existing: LibraryItem,
+    id: string,
+    request: UpdateImportedRequest,
+    ignore: { readonly importedId?: string; readonly builtinId?: string },
+  ): Promise<
+    | { readonly ok: true; readonly record: ImportedResourceRecord }
+    | { readonly ok: false; readonly errors: readonly string[] }
+  > {
+    const inspection = inspectResourceFile(request.bytes, request.fileName);
+    if (!inspection.ok) return { ok: false, errors: [inspection.error] };
+    if (inspection.info.format !== 'png') {
+      return { ok: false, errors: ['El editor de pixel art solo puede guardar recursos PNG.'] };
+    }
+
+    const metadataResult = validateImportMetadata(request.metadata, inspection.info);
+    if (!metadataResult.ok) return { ok: false, errors: metadataResult.errors };
+    const metadata = metadataResult.metadata;
+
+    const sha256 = sha256Hex(request.bytes);
+    // Se ignora el propio recurso para poder guardar sin cambios (mismo hash).
+    const duplicate = await this.findDuplicate(sha256, ignore);
+    if (duplicate) {
+      return { ok: false, errors: [`Este archivo ya existe en la biblioteca como «${duplicate.name}».`] };
+    }
+
+    // Copia sobre un ArrayBuffer propio para que el Blob sea valido tambien con bytes de otra vista.
+    const blobBytes = new Uint8Array(request.bytes.byteLength);
+    blobBytes.set(request.bytes);
+    return {
+      ok: true,
+      record: {
+        origin: 'imported',
+        id,
+        name: metadata.name,
+        category: metadata.category,
+        description: metadata.description,
+        tags: metadata.tags,
+        format: inspection.info.format,
+        version: existing.version,
+        ...(inspection.info.dimensions ? { dimensions: inspection.info.dimensions } : {}),
+        sizeBytes: request.bytes.byteLength,
+        sha256,
+        importedAt: existing.importedAt ?? new Date().toISOString(),
+        thumbnailDataUrl: request.thumbnailDataUrl,
+        blob: new Blob([blobBytes], { type: formatMimeType(inspection.info.format) }),
+      },
+    };
   }
 
   async deleteImported(id: string): Promise<DeleteOutcome> {
@@ -297,6 +396,20 @@ export class LibraryService {
     return toImportedItem(record, url);
   }
 
+  private toBuiltinOverrideItem(record: ImportedResourceRecord): LibraryItem | null {
+    const base = builtinLibraryItems().find((item) => item.id === record.id);
+    if (!base) return null;
+    return toBuiltinOverrideItem(record, this.toPreviewUrl(record), base);
+  }
+
+  private toPreviewUrl(record: ImportedResourceRecord): string {
+    try {
+      return this.createObjectUrl(record.blob);
+    } catch {
+      return '';
+    }
+  }
+
   private releasePreviewUrl(url: string): void {
     if (!url.startsWith('blob:') || typeof URL.revokeObjectURL !== 'function') return;
     try {
@@ -306,14 +419,22 @@ export class LibraryService {
     }
   }
 
-  private async findDuplicate(sha256: string, ignoreImportedId?: string): Promise<{ name: string } | null> {
+  private async findDuplicate(
+    sha256: string,
+    ignore: { readonly importedId?: string; readonly builtinId?: string } = {},
+  ): Promise<{ name: string } | null> {
     for (const item of this.importedItems) {
-      if (item.id === ignoreImportedId) continue;
+      if (item.id === ignore.importedId) continue;
+      if (item.sha256 === sha256) return { name: item.name };
+    }
+    for (const item of this.builtinOverrides.values()) {
+      if (item.id === ignore.builtinId) continue;
       if (item.sha256 === sha256) return { name: item.name };
     }
     if (!this.readBuiltinBytes) return null;
 
     for (const resource of RESOURCE_LIBRARY) {
+      if (resource.id === ignore.builtinId) continue;
       let hash = this.builtinHashes.get(resource.path);
       if (hash === undefined) {
         try {

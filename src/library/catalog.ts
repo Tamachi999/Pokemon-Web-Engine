@@ -30,6 +30,32 @@ export function toBuiltinItem(resource: LibraryResource): LibraryItem {
   };
 }
 
+/** Recurso incluido con una version modificada guardada en la biblioteca (mismo ID). */
+export function toBuiltinOverrideItem(
+  record: ImportedResourceRecord,
+  previewUrl: string,
+  base: LibraryItem,
+): LibraryItem {
+  return {
+    ...base,
+    name: record.name,
+    category: record.category,
+    description: record.description,
+    tags: [...record.tags],
+    format: record.format,
+    version: record.version,
+    ...(record.dimensions ? { dimensions: record.dimensions } : {}),
+    ...(record.durationSeconds !== undefined ? { durationSeconds: record.durationSeconds } : {}),
+    origin: 'builtin',
+    modified: true,
+    sizeBytes: record.sizeBytes,
+    sha256: record.sha256,
+    importedAt: record.importedAt,
+    thumbnailUrl: record.thumbnailDataUrl,
+    previewUrl,
+  };
+}
+
 export function toImportedItem(record: ImportedResourceRecord, previewUrl: string): LibraryItem {
   return {
     id: record.id,

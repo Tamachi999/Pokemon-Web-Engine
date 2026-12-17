@@ -43,6 +43,8 @@ export interface LibraryItem {
   readonly dimensions?: ResourceDimensions;
   readonly durationSeconds?: number;
   readonly origin: 'builtin' | 'imported';
+  /** true si es un recurso incluido con una version modificada guardada por el usuario. */
+  readonly modified?: boolean;
   readonly sizeBytes?: number;
   readonly sha256?: string;
   readonly importedAt?: string;

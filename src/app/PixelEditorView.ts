@@ -120,7 +120,7 @@ const MAX_ZOOM = 24;
 const MAX_CANVAS_DEVICE_SIDE = 1536;
 
 export interface PixelSaveDraft {
-  /** ID del recurso importado que se actualiza, o null si se crea uno nuevo. */
+  /** ID del recurso existente que se actualiza (importado o incluido), o null si es nuevo. */
   readonly editingId: string | null;
   readonly category: ResourceCategory;
   readonly width: number;
@@ -142,6 +142,7 @@ export interface PixelEditorContext {
   readonly sourceName: string;
   readonly editingId: string | null;
   readonly editingImported: boolean;
+  readonly editingBuiltin: boolean;
   readonly paletteCount: number;
   readonly opaquePixels: number;
 }
@@ -240,12 +241,6 @@ function maxZoomFor(width: number, height: number): number {
   return clamp(Math.floor(MAX_CANVAS_DEVICE_SIDE / Math.max(width, height)), MIN_ZOOM, MAX_ZOOM);
 }
 
-function copyNameForBuiltin(name: string): string {
-  const suffix = ' (edición)';
-  if (name.length + suffix.length <= MAX_NAME_LENGTH) return `${name}${suffix}`;
-  return `${name.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd()}${suffix}`;
-}
-
 function loadImageRgba(url: string): Promise<LoadedImage | null> {
   return new Promise((resolve) => {
     const image = new Image();
@@ -297,7 +292,7 @@ export class PixelEditorView {
 
   private editingId: string | null = null;
   private editingImported = false;
-  private preset: NewPreset | null = null;
+  private editingBuiltin = false;
   private sourceValue = '';
   private sourceName = '';
   private savedData: Uint8Array | null = null;
@@ -382,6 +377,7 @@ export class PixelEditorView {
       sourceName: this.sourceName,
       editingId: this.editingId,
       editingImported: this.editingImported,
+      editingBuiltin: this.editingBuiltin,
       paletteCount: this.palette.length,
       opaquePixels: countOpaquePixels(buffer),
     };
@@ -681,7 +677,7 @@ export class PixelEditorView {
     this.dirty = false;
     this.editingId = null;
     this.editingImported = false;
-    this.preset = kind;
+    this.editingBuiltin = false;
     this.sourceValue = `new:${kind}`;
     this.sourceName = preset.label;
     this.nameInput.value = preset.defaultName;
@@ -773,26 +769,18 @@ export class PixelEditorView {
     this.pan = null;
     this.savedData = buffer.data.slice();
     this.dirty = false;
-    this.preset = null;
     this.sourceValue = `item:${item.id}`;
 
-    if (item.origin === 'imported') {
-      this.editingId = item.id;
-      this.editingImported = true;
-      this.sourceName = item.name;
-      this.nameInput.value = item.name;
-      this.categorySelect.value = item.category;
-      this.tagsInput.value = item.tags.join(', ');
-      this.descriptionInput.value = item.description;
-    } else {
-      this.editingId = null;
-      this.editingImported = false;
-      this.sourceName = `${item.name} (copia)`;
-      this.nameInput.value = copyNameForBuiltin(item.name);
-      this.categorySelect.value = item.category;
-      this.tagsInput.value = item.tags.join(', ');
-      this.descriptionInput.value = item.description;
-    }
+    // Cualquier PNG de la biblioteca se edita en su mismo recurso: los importados
+    // actualizan su registro y los incluidos guardan una version modificada con su ID.
+    this.editingId = item.id;
+    this.editingImported = item.origin === 'imported';
+    this.editingBuiltin = item.origin === 'builtin';
+    this.sourceName = item.name;
+    this.nameInput.value = item.name;
+    this.categorySelect.value = item.category;
+    this.tagsInput.value = item.tags.join(', ');
+    this.descriptionInput.value = item.description;
 
     this.setStatus('', null);
     this.palette = this.buildPalette(buffer);
@@ -804,7 +792,9 @@ export class PixelEditorView {
     this.options.onLog?.(
       item.origin === 'imported'
         ? `Editando recurso importado «${item.name}».`
-        : `Copia de «${item.name}» abierta en el editor de pixel art.`,
+        : item.modified
+          ? `Editando versión modificada de «${item.name}».`
+          : `Editando recurso incluido «${item.name}»: al guardar se sustituye por tu versión en la biblioteca.`,
       'info',
     );
   }
@@ -817,9 +807,9 @@ export class PixelEditorView {
       { value: 'new:spritesheet', label: PRESETS.spritesheet.label },
       ...items.map((item) => ({
         value: `item:${item.id}`,
-        label: `${item.name} · ${item.origin === 'imported' ? 'importado' : 'incluido'}${
-          item.dimensions ? ` (${item.dimensions.width}×${item.dimensions.height})` : ''
-        }`,
+        label: `${item.name} · ${
+          item.origin === 'imported' ? 'importado' : item.modified ? 'incluido · modificado' : 'incluido'
+        }${item.dimensions ? ` (${item.dimensions.width}×${item.dimensions.height})` : ''}`,
       })),
     ];
     this.sourceSelect.replaceChildren(
@@ -891,14 +881,14 @@ export class PixelEditorView {
       this.modeHintEl.textContent =
         'Editando un recurso importado: al guardar se actualiza en la biblioteca conservando su ID.';
       this.saveBtn.textContent = 'Guardar cambios';
-    } else if (this.preset) {
+    } else if (this.editingBuiltin) {
+      this.modeHintEl.textContent =
+        'Editando un recurso incluido: al guardar se guarda tu versión modificada en la biblioteca (puedes restaurar el original desde su detalle).';
+      this.saveBtn.textContent = 'Guardar cambios';
+    } else {
       this.modeHintEl.textContent =
         'Lienzo nuevo: al guardar se crea un recurso PNG importado en la biblioteca.';
       this.saveBtn.textContent = 'Guardar en biblioteca';
-    } else {
-      this.modeHintEl.textContent =
-        'Copia de un recurso incluido: al guardar se crea un recurso PNG importado nuevo en la biblioteca.';
-      this.saveBtn.textContent = 'Guardar como recurso nuevo';
     }
   }
 
@@ -918,7 +908,8 @@ export class PixelEditorView {
       this.dirtyEl.textContent = 'Cambios sin guardar';
       this.dirtyEl.classList.add('is-dirty');
     } else {
-      this.dirtyEl.textContent = this.editingImported ? 'Guardado en biblioteca' : 'Borrador sin guardar';
+      this.dirtyEl.textContent =
+        this.editingImported || this.editingBuiltin ? 'Guardado en biblioteca' : 'Borrador sin guardar';
       this.dirtyEl.classList.remove('is-dirty');
     }
 
@@ -1382,6 +1373,8 @@ export class PixelEditorView {
     }
 
     const wasEditingImported = this.editingImported;
+    const wasEditingBuiltin = this.editingBuiltin;
+    const editingExisting = wasEditingImported || wasEditingBuiltin;
     const editingId = this.editingId;
     const savedBytes = buffer.data.slice();
     const metadata = {
@@ -1393,7 +1386,7 @@ export class PixelEditorView {
     const fileName = `${slugifyResourceName(metadata.name)}.png`;
     const blockReason =
       this.options.validateSave?.({
-        editingId: wasEditingImported ? editingId : null,
+        editingId: editingExisting ? editingId : null,
         category: metadata.category,
         width: buffer.width,
         height: buffer.height,
@@ -1411,10 +1404,13 @@ export class PixelEditorView {
       const snapshot: PixelBuffer = { width: buffer.width, height: buffer.height, data: savedBytes };
       const png = encodePixelBufferPng(snapshot);
       const thumbnailDataUrl = await this.createThumbnail(png, buffer.width, buffer.height);
+      const request = { bytes: png, fileName, metadata, thumbnailDataUrl };
       const outcome =
-        wasEditingImported && editingId
-          ? await service.updateImported(editingId, { bytes: png, fileName, metadata, thumbnailDataUrl })
-          : await service.importResource({ bytes: png, fileName, metadata, thumbnailDataUrl });
+        editingId && wasEditingImported
+          ? await service.updateImported(editingId, request)
+          : editingId && wasEditingBuiltin
+            ? await service.updateBuiltin(editingId, request)
+            : await service.importResource(request);
 
       if (!outcome.ok) {
         const message = outcome.errors.join(' ');
@@ -1423,7 +1419,7 @@ export class PixelEditorView {
         return;
       }
 
-      this.handleSaved(outcome.item, !wasEditingImported, buffer, savedBytes);
+      this.handleSaved(outcome.item, !editingExisting, buffer, savedBytes);
     } catch {
       const message = 'No se pudo guardar el recurso de pixel art en la biblioteca.';
       this.setStatus(message, 'error');
@@ -1463,10 +1459,10 @@ export class PixelEditorView {
   ): void {
     if (this.buffer === targetBuffer) {
       this.editingId = item.id;
-      this.editingImported = true;
+      this.editingImported = item.origin === 'imported';
+      this.editingBuiltin = item.origin === 'builtin';
       this.sourceValue = `item:${item.id}`;
       this.sourceName = item.name;
-      this.preset = null;
       this.savedData = savedBytes;
       this.dirty = !bytesEqual(savedBytes, targetBuffer.data);
       this.nameInput.value = item.name;
@@ -1476,7 +1472,11 @@ export class PixelEditorView {
       this.updateModeUi();
       this.refreshSourceOptions(this.sourceValue);
       this.setStatus(
-        isNew ? `«${item.name}» guardado en la biblioteca.` : `«${item.name}» actualizado en la biblioteca.`,
+        isNew
+          ? `«${item.name}» guardado en la biblioteca.`
+          : item.origin === 'builtin'
+            ? `«${item.name}» guardado como versión modificada del recurso incluido.`
+            : `«${item.name}» actualizado en la biblioteca.`,
         'ok',
       );
       this.renderAll();

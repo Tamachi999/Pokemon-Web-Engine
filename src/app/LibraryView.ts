@@ -74,6 +74,8 @@ export interface LibraryViewOptions {
   readonly onLibraryChange?: (message: string) => void;
   /** Abre un recurso PNG en el editor de pixel art (pestana Pixel). */
   readonly onEditInEditor?: (itemId: string) => void;
+  /** Un recurso incluido restaurado a su version original (p. ej. para reiniciar el juego). */
+  readonly onResourceReverted?: (item: LibraryItem) => void;
 }
 
 type Child = Node | string | null | undefined | false;
@@ -604,7 +606,12 @@ export class LibraryView {
           el('span', { class: 'lib-badge', text: categoryLabel(item.category) }),
           el('span', {
             class: `lib-badge ${item.origin === 'imported' ? 'lib-badge-imported' : 'lib-badge-builtin'}`,
-            text: item.origin === 'imported' ? 'Importado' : 'Incluido',
+            text:
+              item.origin === 'imported'
+                ? 'Importado'
+                : item.modified
+                  ? 'Incluido · modificado'
+                  : 'Incluido',
           }),
         ),
         el('p', { class: 'lib-detail-desc', text: item.description || 'Sin descripción.' }),
@@ -612,6 +619,7 @@ export class LibraryView {
         meta,
         favButton,
         this.createEditButton(item),
+        this.createRestoreBuiltinButton(item),
         this.createUseSection(item),
         this.createDeleteButton(item),
       ),
@@ -672,6 +680,39 @@ export class LibraryView {
       this.options.onEditInEditor?.(item.id);
     });
     return button;
+  }
+
+  private createRestoreBuiltinButton(item: LibraryItem): HTMLElement | null {
+    if (item.origin !== 'builtin' || !item.modified) return null;
+    const button = el('button', {
+      class: 'btn btn-small lib-restore-builtin',
+      text: 'Restaurar versión original',
+      attrs: { type: 'button' },
+    });
+    button.addEventListener('click', () => {
+      void this.restoreBuiltin(item);
+    });
+    return button;
+  }
+
+  private async restoreBuiltin(item: LibraryItem): Promise<void> {
+    this.stopPreview();
+    const confirmed = window.confirm(
+      `¿Descartar tus cambios de «${item.name}» y restaurar la versión original?`,
+    );
+    if (!confirmed) return;
+
+    const outcome = await this.options.service.restoreBuiltin(item.id);
+    if (!outcome.ok) {
+      this.renderDetail(item, { text: outcome.errors[0] ?? 'No se pudo restaurar el recurso.', tone: 'error' });
+      this.revealDetailStatus();
+      return;
+    }
+    const message = `Recurso «${outcome.item.name}» restaurado a su versión original.`;
+    this.options.onResourceReverted?.(outcome.item);
+    this.options.onLibraryChange?.(message);
+    this.renderDetail(outcome.item, { text: message, tone: 'ok' });
+    this.revealDetailStatus();
   }
 
   private createUseSection(item: LibraryItem): HTMLElement {

@@ -14,7 +14,6 @@ import {
   EMPTY_OVERRIDES,
   PROJECT_SLOTS,
   SLOT_LABELS,
-  SLOT_OVERRIDE_KEY,
   applyProjectOverrides,
   isEmptyOverrides,
   overriddenSlots,
@@ -322,6 +321,9 @@ export class StudioApp {
       onEditInEditor: (itemId) => {
         this.switchView('pixel');
         void this.pixelEditorView?.openLibraryItem(itemId);
+      },
+      onResourceReverted: (item) => {
+        this.restartGameIfResourceInUse(item);
       },
     });
     this.libraryView.init();
@@ -930,7 +932,9 @@ export class StudioApp {
             'Modo',
             context.editingImported
               ? 'Recurso importado (se actualiza)'
-              : 'Nuevo o copia (se guarda como importado)',
+              : context.editingBuiltin
+                ? 'Recurso incluido (se guarda tu versión)'
+                : 'Lienzo nuevo (se guarda como importado)',
           ),
           this.infoRow('Herramienta', context.toolLabel),
           this.infoRow('Color', context.colorHex),
@@ -951,12 +955,14 @@ export class StudioApp {
     this.inspectorPanelEl.replaceChildren(...nodes);
   }
 
-  /** Impide editar un recurso en uso hacia una categoría o tamaño incompatible con su ranura. */
+  /**
+   * Impide editar un recurso en uso (por ajuste del proyecto o porque el
+   * proyecto lo usa por defecto) hacia una categoría o tamaño incompatible.
+   */
   private pixelSaveBlockReason(draft: PixelSaveDraft): string | null {
     if (!draft.editingId || !this.libraryService) return null;
-    const overrides = this.libraryService.getOverrides();
     for (const slot of PROJECT_SLOTS) {
-      if (overrides[SLOT_OVERRIDE_KEY[slot]] !== draft.editingId) continue;
+      if (slotResourceId(this.project, slot) !== draft.editingId) continue;
       const incompatibility = slotShapeIncompatibility(
         draft.category,
         { width: draft.width, height: draft.height },
@@ -969,6 +975,20 @@ export class StudioApp {
     return null;
   }
 
+  /** Reinicia Phaser conservando la posición si el recurso está en uso en el proyecto efectivo. */
+  private restartGameIfResourceInUse(item: LibraryItem): boolean {
+    if (!collectProjectResourceIds(this.project).includes(item.id)) return false;
+    const snapshot = this.game?.getSnapshot() ?? null;
+    const save = snapshot
+      ? createSave(this.project.projectId, snapshot, new Date().toISOString())
+      : null;
+    this.hideDialogue();
+    this.suppressReadyToast = true;
+    this.mountGame(save);
+    this.appendLog(`El juego se reinició con los cambios de «${item.name}».`, 'info');
+    return true;
+  }
+
   /** Un recurso de pixel art se guardo en la biblioteca: refresca y reinicia el juego si estaba en uso. */
   private handlePixelResourceSaved(item: LibraryItem, isNew: boolean): void {
     this.appendLog(
@@ -978,17 +998,7 @@ export class StudioApp {
       'ok',
     );
     this.libraryView?.refresh();
-    const inUse = collectProjectResourceIds(this.project).includes(item.id);
-    if (inUse) {
-      const snapshot = this.game?.getSnapshot() ?? null;
-      const save = snapshot
-        ? createSave(this.project.projectId, snapshot, new Date().toISOString())
-        : null;
-      this.hideDialogue();
-      this.suppressReadyToast = true;
-      this.mountGame(save);
-      this.appendLog(`El juego se reinició con el recurso actualizado «${item.name}».`, 'info');
-    }
+    this.restartGameIfResourceInUse(item);
     this.renderWorkspacePanels();
   }
 

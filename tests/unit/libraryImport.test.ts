@@ -991,4 +991,96 @@ describe('LibraryService', () => {
     }
   });
 
+
+
+  it('updateBuiltin guarda una versión modificada con el mismo ID y restoreBuiltin recupera el original', async () => {
+    const { store, service } = createService();
+    await service.init();
+    const base = service.findItem('tileset-overworld');
+    expect(base?.origin).toBe('builtin');
+    expect(base?.modified).toBeUndefined();
+    const beforeIds = service.items.map((item) => item.id);
+
+    const png = encodePixelBufferPng(createPixelBuffer(64, 32, { r: 11, g: 22, b: 33, a: 255 }));
+    const updated = await service.updateBuiltin('tileset-overworld', {
+      bytes: png,
+      fileName: 'tileset-overworld.png',
+      metadata: validMetadata({ name: 'Pradera retocada', category: 'tileset', tagsInput: 'pasto' }),
+      thumbnailDataUrl: 'data:image/png;base64,ZZZ',
+    });
+    expect(updated.ok).toBe(true);
+    if (!updated.ok) return;
+    expect(updated.item.id).toBe('tileset-overworld');
+    expect(updated.item.origin).toBe('builtin');
+    expect(updated.item.modified).toBe(true);
+    expect(updated.item.name).toBe('Pradera retocada');
+    expect(updated.item.thumbnailUrl).toBe('data:image/png;base64,ZZZ');
+    expect(updated.item.sha256).toBeTruthy();
+    expect(service.items.map((item) => item.id)).toEqual(beforeIds);
+    expect(service.findItem('tileset-overworld')?.name).toBe('Pradera retocada');
+
+    const stored = await store.list();
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.id).toBe('tileset-overworld');
+
+    // Un servicio nuevo sobre el mismo almacén mantiene la versión modificada.
+    const reloaded = new LibraryService({
+      store,
+      projectId: 'starter-pradera',
+      createObjectUrl: (blob) => `blob:test-${blob.size}`,
+    });
+    await reloaded.init();
+    expect(reloaded.findItem('tileset-overworld')?.modified).toBe(true);
+    expect(reloaded.findItem('tileset-overworld')?.name).toBe('Pradera retocada');
+    expect(reloaded.items).toHaveLength(beforeIds.length);
+
+    const restored = await reloaded.restoreBuiltin('tileset-overworld');
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.item.id).toBe('tileset-overworld');
+    expect(restored.item.name).not.toBe('Pradera retocada');
+    expect(restored.item.modified).toBeUndefined();
+    expect(await store.list()).toHaveLength(0);
+
+    const again = await reloaded.restoreBuiltin('tileset-overworld');
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.errors[0]).toMatch(/no tiene cambios guardados/);
+  });
+
+  it('updateBuiltin y restoreBuiltin rechazan recursos desconocidos o PNG duplicados', async () => {
+    const { store, service } = createService();
+    await service.init();
+    const unknown = await service.updateBuiltin('tileset-no-existe', {
+      bytes: TILESET_BYTES,
+      fileName: 'x.png',
+      metadata: validMetadata({ name: 'X', category: 'tileset' }),
+      thumbnailDataUrl: null,
+    });
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) expect(unknown.errors[0]).toMatch(/no existe como incluido/);
+
+    const noChanges = await service.restoreBuiltin('tileset-overworld');
+    expect(noChanges.ok).toBe(false);
+
+    const png = encodePixelBufferPng(createPixelBuffer(64, 32, { r: 7, g: 8, b: 9, a: 255 }));
+    const imported = await service.importResource({
+      bytes: png,
+      fileName: 'propio.png',
+      metadata: validMetadata({ name: 'Propio', category: 'tileset' }),
+      thumbnailDataUrl: null,
+    });
+    expect(imported.ok).toBe(true);
+    if (!imported.ok) return;
+
+    const duplicate = await service.updateBuiltin('tileset-overworld', {
+      bytes: png,
+      fileName: 'choque.png',
+      metadata: validMetadata({ name: 'Choque', category: 'tileset' }),
+      thumbnailDataUrl: null,
+    });
+    expect(duplicate.ok).toBe(false);
+    if (!duplicate.ok) expect(duplicate.errors[0]).toMatch(/ya existe en la biblioteca como «Propio»/);
+    expect(service.findItem('tileset-overworld')?.modified).toBeUndefined();
+    expect((await store.list()).map((record) => record.id)).toEqual([imported.item.id]);
+  });
 });

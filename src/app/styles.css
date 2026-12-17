@@ -922,6 +922,8 @@ kbd {
 }
 
 .lib-fav-toggle,
+.lib-edit-pixel,
+.lib-restore-builtin,
 .lib-delete {
   align-self: flex-start;
 }
