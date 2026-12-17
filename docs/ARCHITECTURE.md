@@ -236,3 +236,12 @@ Estado: **base implementada (2026-12-16)** sin dependencias nuevas y sin cambiar
 4. **Línea de tiempo y hoja:** botones con miniatura por fotograma (activo, mover izquierda/derecha, quitar) y selector de fotogramas de la hoja para añadir o reemplazar el activo. La rejilla de la hoja se deduce con `suggestGridForSize` y se ajusta en la sesión; no se persiste.
 5. **Vista previa y exportación:** canvas 128×128 con reproducción a la velocidad configurada, onion skin opcional y respeto de bucle/repeticiones. Exporta una tira PNG horizontal de los fotogramas y un JSON con formato propio de metadatos de animación. El Inspector muestra el contexto de la animación seleccionada.
 6. **Límites actuales:** sin importar animaciones desde JSON, sin umbral de transparencia ni persistencia de la rejilla por recurso; solo se previsualizan hojas PNG de la biblioteca.
+
+## 21. Flujo del editor de audio (Fase 4, D-025)
+
+1. **Lógica pura:** `src/editor/audioOps.ts` codifica WAV PCM 16 bits (`encodeWavPcm16`), recorta y escala muestras (`trimAudioSamples`, `scaleAudioSamples`), calcula la envolvente de picos (`peakEnvelope`) y utilidades de duración/selección.
+2. **Carga y reproducción:** `AudioEditorView` toma la lista de audios de la biblioteca, pide los bytes con `fetch(item.previewUrl)`, los decodifica con Web Audio `decodeAudioData` y los reproduce por selección con `AudioBufferSourceNode` + `GainNode`.
+3. **Recorte y guardado:** «Guardar recorte como WAV nuevo» recorta las muestras decodificadas, aplica la ganancia, valida los límites (≤120 s y ≤24 MB), codifica WAV y lo importa en la biblioteca mediante `LibraryService.importResource` (categoría audio, deduplicación por SHA-256, refresco de la vista de Biblioteca). El recurso original no se modifica.
+4. **Importación local:** el botón «Importar audio local…» valida el archivo con `inspectResourceFile` (WAV/MP3/OGG/M4A/FLAC ≤24 MB) y lo importa con el mismo flujo.
+5. **Música por mapa:** `ProjectMap.musicResourceId` (opcional) se edita desde el editor de audio con `MapEditorView.applyMapMusic`, entra en el historial D-023 y se valida en `validateProject` (debe ser audio declarado). `RpgScene` elige la música del mapa o la global y la sincroniza al viajar entre mapas.
+6. **Límites actuales:** sin fundidos, normalización, edición multipaso ni volumen de música editable en el editor; no se persiste el recorte junto al recurso original.

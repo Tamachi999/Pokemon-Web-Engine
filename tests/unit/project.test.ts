@@ -164,6 +164,28 @@ describe('validador de proyectos', () => {
     if (!result.ok) expect(result.errors.join(' ')).toMatch(/startMapId/);
   });
 
+  it('acepta música propia del mapa si es un audio declarado', () => {
+    const project = clone(createSampleProject());
+    const musicId = project.audio.musicResourceId;
+    (project.maps[0] as unknown as { musicResourceId?: string }).musicResourceId = musicId;
+    const result = validateProject(project);
+    expect(result.ok).toBe(true);
+  });
+
+  it('rechaza música de mapa que no sea audio o no esté declarada', () => {
+    const wrongCategory = clone(createSampleProject());
+    (wrongCategory.maps[0] as unknown as { musicResourceId?: string }).musicResourceId = 'tileset-overworld';
+    const wrongResult = validateProject(wrongCategory);
+    expect(wrongResult.ok).toBe(false);
+    if (!wrongResult.ok) expect(wrongResult.errors.join(' ')).toMatch(/musicResourceId debe ser un recurso de audio/);
+
+    const undeclared = clone(createSampleProject());
+    (undeclared.maps[0] as unknown as { musicResourceId?: string }).musicResourceId = 'audio-inexistente';
+    const undeclaredResult = validateProject(undeclared);
+    expect(undeclaredResult.ok).toBe(false);
+    if (!undeclaredResult.ok) expect(undeclaredResult.errors.join(' ')).toMatch(/musicResourceId/);
+  });
+
   it('rechaza recursos con categoria incorrecta', () => {
     const project = clone(createSampleProject());
     (project.audio as unknown as { musicResourceId: string }).musicResourceId = 'tileset-overworld';

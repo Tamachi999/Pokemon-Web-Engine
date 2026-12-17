@@ -34,8 +34,10 @@ import { LibraryView } from './LibraryView';
 import { MapEditorView } from './MapEditorView';
 import { PixelEditorView, type PixelSaveDraft } from './PixelEditorView';
 import { AnimationEditorView } from './AnimationEditorView';
+import { AudioEditorView } from './AudioEditorView';
+import { inspectResourceFile, validateImportMetadata } from '../library/importResource';
 
-type StudioView = 'game' | 'map' | 'library' | 'pixel' | 'sprite' | 'tileset' | 'animation';
+type StudioView = 'game' | 'map' | 'library' | 'pixel' | 'sprite' | 'tileset' | 'animation' | 'audio';
 type DrawerPanel = 'hierarchy' | 'inspector' | 'console';
 type ConsoleTab = 'resources' | 'log';
 type LogTone = 'info' | 'ok' | 'error';
@@ -91,6 +93,7 @@ const APP_TEMPLATE = `
         <button type="button" class="tab" data-view="sprite" role="tab" aria-selected="false">Sprite</button>
         <button type="button" class="tab" data-view="tileset" role="tab" aria-selected="false">Tileset</button>
         <button type="button" class="tab" data-view="animation" role="tab" aria-selected="false">Animación</button>
+        <button type="button" class="tab" data-view="audio" role="tab" aria-selected="false">Audio</button>
       </nav>
       <div class="workspace-panel-toggles" role="group" aria-label="Mostrar u ocultar paneles">
         <button type="button" class="panel-visibility is-active" data-panel-visibility="hierarchy" aria-pressed="true">Jerarquía</button>
@@ -153,6 +156,7 @@ const APP_TEMPLATE = `
         <section class="library-view pixel-view sprite-view" data-role="sprite-view" aria-label="Editor de sprites" hidden></section>
         <section class="library-view pixel-view tileset-view" data-role="tileset-view" aria-label="Editor de tilesets" hidden></section>
         <section class="library-view animation-view" data-role="animation-view" aria-label="Editor de animaciones" hidden></section>
+        <section class="library-view audio-view" data-role="audio-view" aria-label="Editor de audio" hidden></section>
       </main>
       <aside class="panel panel-inspector" data-panel="inspector" aria-label="Inspector">
         <header class="panel-head">
@@ -199,6 +203,7 @@ export class StudioApp {
   private spriteEditorView: PixelEditorView | null = null;
   private tilesetEditorView: PixelEditorView | null = null;
   private animationEditorView: AnimationEditorView | null = null;
+  private audioEditorView: AudioEditorView | null = null;
   private activeView: StudioView = 'game';
   private suppressReadyToast = false;
   private resetTouchDirections: () => void = () => undefined;
@@ -211,6 +216,7 @@ export class StudioApp {
   private spriteViewEl!: HTMLElement;
   private tilesetViewEl!: HTMLElement;
   private animationViewEl!: HTMLElement;
+  private audioViewEl!: HTMLElement;
   private gameToolbar!: HTMLDivElement;
   private viewTabs: HTMLButtonElement[] = [];
   private hierarchyPanelEl!: HTMLDivElement;
@@ -255,6 +261,7 @@ export class StudioApp {
     this.spriteViewEl = this.mustQuery<HTMLElement>('[data-role="sprite-view"]');
     this.tilesetViewEl = this.mustQuery<HTMLElement>('[data-role="tileset-view"]');
     this.animationViewEl = this.mustQuery<HTMLElement>('[data-role="animation-view"]');
+    this.audioViewEl = this.mustQuery<HTMLElement>('[data-role="audio-view"]');
     this.gameToolbar = this.mustQuery<HTMLDivElement>('[data-role="game-toolbar"]');
     this.viewTabs = [...this.root.querySelectorAll<HTMLButtonElement>('[data-view]')];
     this.hierarchyPanelEl = this.mustQuery<HTMLDivElement>('[data-role="hierarchy-panel"]');
@@ -366,6 +373,7 @@ export class StudioApp {
       saveProject: (project, previewMapId) => this.saveProjectFromEditor(project, previewMapId),
       onStateChange: () => {
         this.animationEditorView?.syncFromProject();
+        this.audioEditorView?.syncFromProject();
         this.renderWorkspacePanels();
       },
     });
@@ -391,6 +399,51 @@ export class StudioApp {
       onStateChange: () => this.renderWorkspacePanels(),
     });
     this.animationEditorView.init();
+
+    this.audioEditorView = new AudioEditorView(this.audioViewEl, {
+      getProject: () => this.mapEditorView?.getDraftProject() ?? this.baseProject,
+      getLibraryItems: () => this.libraryService?.items ?? [],
+      importAudio: async (bytes, fileName) => {
+        const service = this.libraryService;
+        if (!service) return { ok: false, error: 'La biblioteca no está lista.' };
+        const inspection = inspectResourceFile(bytes, fileName);
+        if (!inspection.ok) return { ok: false, error: inspection.error };
+        if (inspection.info.format === 'png') return { ok: false, error: 'El archivo no es de audio.' };
+        const baseName = fileName.replace(/\.[^.]+$/, '').trim() || 'Audio';
+        const requestMetadata = {
+          name: baseName.slice(0, 60),
+          description: 'Audio importado o recortado desde el editor de audio.',
+          category: 'audio' as const,
+          tagsInput: '',
+        };
+        const metadata = validateImportMetadata(requestMetadata, inspection.info);
+        if (!metadata.ok) return { ok: false, error: metadata.errors.join(' ') };
+        const outcome = await service.importResource({
+          bytes,
+          fileName,
+          metadata: requestMetadata,
+          thumbnailDataUrl: null,
+          ...(inspection.info.durationSeconds !== undefined
+            ? { durationSeconds: inspection.info.durationSeconds }
+            : {}),
+        });
+        if (!outcome.ok) return { ok: false, error: outcome.errors.join(' ') };
+        this.libraryView?.refresh();
+        return { ok: true, item: outcome.item };
+      },
+      getCurrentMap: () => this.mapEditorView?.getCurrentMapInfo() ?? null,
+      applyMapMusic: (mapId, resourceId, message) =>
+        this.mapEditorView?.applyMapMusic(mapId, resourceId, message) ?? {
+          ok: false,
+          error: 'El editor de mapas no está listo.',
+        },
+      onLog: (message, tone) => {
+        this.appendLog(message, tone);
+        this.renderWorkspacePanels();
+      },
+      onStateChange: () => this.renderWorkspacePanels(),
+    });
+    this.audioEditorView.init();
 
     this.pixelEditorView = new PixelEditorView(this.pixelViewEl, {
       getService: () => this.libraryService,
@@ -550,7 +603,8 @@ export class StudioApp {
           view === 'pixel' ||
           view === 'sprite' ||
           view === 'tileset' ||
-          view === 'animation'
+          view === 'animation' ||
+          view === 'audio'
         ) {
           this.switchView(view);
         }
@@ -568,6 +622,7 @@ export class StudioApp {
     if (previous === 'sprite') this.spriteEditorView?.onHide();
     if (previous === 'tileset') this.tilesetEditorView?.onHide();
     if (previous === 'animation') this.animationEditorView?.onHide();
+    if (previous === 'audio') this.audioEditorView?.onHide();
 
     this.gameView.hidden = view !== 'game';
     this.mapViewEl.hidden = view !== 'map';
@@ -576,6 +631,7 @@ export class StudioApp {
     this.spriteViewEl.hidden = view !== 'sprite';
     this.tilesetViewEl.hidden = view !== 'tileset';
     this.animationViewEl.hidden = view !== 'animation';
+    this.audioViewEl.hidden = view !== 'audio';
     this.gameToolbar.hidden = view !== 'game';
     for (const tab of this.viewTabs) {
       const active = tab.dataset.view === view;
@@ -589,6 +645,7 @@ export class StudioApp {
     if (view === 'sprite') this.spriteEditorView?.onShow();
     if (view === 'tileset') this.tilesetEditorView?.onShow();
     if (view === 'animation') this.animationEditorView?.onShow();
+    if (view === 'audio') this.audioEditorView?.onShow();
 
     if (view === 'game') {
       this.game?.setInputEnabled(true);
@@ -983,6 +1040,32 @@ export class StudioApp {
           el('p', {
             class: 'ws-hint',
             text: 'Las animaciones viven en el borrador del proyecto: pulsa Guardar o Probar mapa en la pestaña Mapa para conservarlas.',
+          }),
+        );
+      }
+    } else if (this.activeView === 'audio') {
+      const context = this.audioEditorView?.getContext() ?? null;
+      if (!context) {
+        nodes.push(
+          el('p', { class: 'ws-kicker', text: 'Editor de audio' }),
+          el('p', {
+            class: 'ws-hint',
+            text: 'No hay audios en la biblioteca. Importa un archivo de audio local o añádelo desde la Biblioteca.',
+          }),
+        );
+      } else {
+        nodes.push(
+          el('p', { class: 'ws-kicker', text: 'Editor de audio' }),
+          el('p', { class: 'ws-project-name', text: context.trackName }),
+          this.infoRow('Duración', `${context.durationSeconds.toFixed(2)} s`),
+          this.infoRow('Selección', `${context.selectionStart.toFixed(2)}–${context.selectionEnd.toFixed(2)} s`),
+          this.infoRow('Volumen', `${context.gainPercent} %`),
+          this.infoRow('Reproduciendo', context.playing ? 'Sí' : 'No'),
+          this.infoRow('Mapa abierto', context.mapName ?? '—'),
+          this.infoRow('Música del mapa', context.mapMusicName),
+          el('p', {
+            class: 'ws-hint',
+            text: 'El recorte se guarda como recurso WAV nuevo. La música del mapa y el proyecto se guardan desde la pestaña Mapa.',
           }),
         );
       }

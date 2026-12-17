@@ -310,6 +310,13 @@ export class MapEditorView {
     this.selectMap(mapId, true);
   }
 
+  /** Mapa abierto en el editor con su música propia (para el editor de audio). */
+  getCurrentMapInfo(): { readonly id: string; readonly name: string; readonly musicResourceId: string | null } | null {
+    const map = this.currentMap();
+    if (!map) return null;
+    return { id: map.id, name: map.name, musicResourceId: map.musicResourceId ?? null };
+  }
+
   /** Borrador actual del proyecto (lo comparten los editores de mapa y animaciones). */
   getDraftProject(): Project {
     return this.draft;
@@ -329,6 +336,35 @@ export class MapEditorView {
       ...this.draft,
       resources: extra.length > 0 ? [...this.draft.resources, ...extra] : this.draft.resources,
       animations,
+    };
+    const problem = this.commitCandidate(candidate, message);
+    if (problem !== null) return { ok: false, error: problem };
+    this.render();
+    return { ok: true };
+  }
+
+  /** Asigna (o quita, con null) la musica propia de un mapa en el borrador. */
+  applyMapMusic(
+    mapId: string,
+    resourceId: string | null,
+    message: string,
+  ): { readonly ok: true } | { readonly ok: false; readonly error: string } {
+    const map = this.draft.maps.find((item) => item.id === mapId);
+    if (!map) return { ok: false, error: 'El mapa seleccionado no existe en el borrador.' };
+    const resources =
+      resourceId && !this.draft.resources.includes(resourceId)
+        ? [...this.draft.resources, resourceId]
+        : this.draft.resources;
+    const nextMap: ProjectMap = resourceId
+      ? { ...map, musicResourceId: resourceId }
+      : (() => {
+          const { musicResourceId: _removed, ...rest } = map;
+          return rest;
+        })();
+    const candidate: Project = {
+      ...this.draft,
+      resources,
+      maps: this.draft.maps.map((item) => (item.id === mapId ? nextMap : item)),
     };
     const problem = this.commitCandidate(candidate, message);
     if (problem !== null) return { ok: false, error: problem };

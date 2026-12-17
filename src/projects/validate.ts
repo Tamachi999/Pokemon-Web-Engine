@@ -356,6 +356,12 @@ function validateMap(
   }
   if (!isNonEmptyString(rawMap.id)) errors.push(`${context}.id debe ser un texto no vacio.`);
   if (!isNonEmptyString(rawMap.name)) errors.push(`${context}.name debe ser un texto no vacio.`);
+  if (rawMap.musicResourceId !== undefined) {
+    const musicCategory = requireDeclared(rawMap.musicResourceId, `${context}.musicResourceId`);
+    if (musicCategory !== null && musicCategory !== 'audio') {
+      errors.push(`${context}.musicResourceId debe ser un recurso de audio.`);
+    }
+  }
   if (!isPositiveInt(rawMap.width)) errors.push(`${context}.width debe ser un entero positivo.`);
   if (!isPositiveInt(rawMap.height)) errors.push(`${context}.height debe ser un entero positivo.`);
 

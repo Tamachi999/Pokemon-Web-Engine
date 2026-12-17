@@ -265,5 +265,16 @@
 - **Verificación automática:** `npm run typecheck` sin errores; `npm test` 15 archivos / 186 pruebas en verde; `npm run build` correcto; servidor Vite 200.
 - **Pendientes:** verificación manual en el móvil; importar animaciones desde JSON, umbral de transparencia y persistir rejilla/metadatos por recurso.
 
+## Sesión 20 — Fase 4: editor de audio y música por mapa (2026-12-17)
+- **Motivo:** continuar la Fase 4 con la especificación 7.5: elegir/importar audio, reproducir con volumen, forma de onda, recorte y música por escena.
+- **Decisión (D-025):** el recorte se guarda como recurso WAV nuevo (no sustituye al original); la reproducción y decodificación usan Web Audio; se añade `ProjectMap.musicResourceId` opcional (compatible hacia atrás, sin cambiar `formatVersion`) para música propia por mapa.
+- **Lógica pura (`src/editor/audioOps.ts`):** `encodeWavPcm16`, `trimAudioSamples`, `scaleAudioSamples`, `peakEnvelope`, `audioDurationSeconds`, `pcm16WavDurationSeconds` e `isFullSelection`. Nuevas 6 pruebas en `tests/unit/audioOps.test.ts`; 2 pruebas nuevas de música de mapa en `tests/unit/project.test.ts`.
+- **Vista (`src/app/AudioEditorView.ts`):** pestaña **Audio** con selector de audios, importación local validada, forma de onda con selección y cabezal, deslizadores de inicio/fin, volumen 0–200 %, reproducción de la selección (Web Audio), restablecer, guardar recorte como WAV nuevo (≤120 s y ≤24 MB), y panel de música del mapa abierto (aplicar/quitar). El Inspector muestra pista, duración, selección, volumen, reproducción, mapa y música.
+- **Borrador y motor:** `MapEditorView.getCurrentMapInfo()` y `applyMapMusic(...)` (con historial D-023 y alta en `resources`); `ProjectMap.musicResourceId?` y validación en `src/projects/validate.ts`; `RpgScene` usa la música del mapa o la global y la sincroniza al viajar (`travelThrough`, `desiredMusicId`, `syncMusic`, `stopMusic`).
+- **Shell y estilos (`src/app/StudioApp.ts`, `src/app/styles.css`):** nueva pestaña **Audio** (`audio-view`), rama del Inspector, importación de audio vía `LibraryService.importResource` con refresco de la Biblioteca, estilos `.au-*`.
+- **Documentación:** D-025, `docs/ARCHITECTURE.md` (sección 21), `docs/ROADMAP.md`, `docs/TESTING.md`, `README.md` y este registro.
+- **Verificación automática:** `npm run typecheck` sin errores; `npm test` 16 archivos / 194 pruebas en verde; `npm run build` correcto; servidor Vite 200.
+- **Pendientes:** verificación manual en el móvil; fundidos, normalización, edición multipaso, volumen de música editable y persistir recortes como ajuste del recurso.
+
 ## Próxima tarea concreta
-Continuar la Fase 4 con el **editor de audio** (especificación 7.5): importar y elegir audio de la biblioteca, reproducir con volumen, visualizar la forma de onda, recortar y guardar el recorte como recurso WAV, y asignar música por mapa.
+Continuar la Fase 4 con la **importación/exportación de proyectos** (especificación 7.6): exportar el proyecto completo (proyecto, ajustes y recursos importados/modificados) a un archivo y volver a importarlo validándolo antes de aplicarlo.

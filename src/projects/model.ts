@@ -77,6 +77,8 @@ export interface ProjectMap {
   readonly npcs: readonly MapNpc[];
   readonly signs: readonly MapSign[];
   readonly connections: readonly MapConnection[];
+  /** Musica propia del mapa (opcional); si falta se usa la musica global del proyecto. */
+  readonly musicResourceId?: string;
   readonly playerSpawn: {
     readonly tileX: number;
     readonly tileY: number;

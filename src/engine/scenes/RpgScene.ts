@@ -64,6 +64,7 @@ export class RpgScene extends Phaser.Scene {
   private cursors: Phaser.Types.Input.Keyboard.CursorKeys | null = null;
   private heldKeys: HeldKeys | null = null;
   private music: Phaser.Sound.BaseSound | null = null;
+  private musicId: string | null = null;
 
   private tileSize = 16;
   private facing: Direction = 'down';
@@ -362,6 +363,7 @@ export class RpgScene extends Phaser.Scene {
     this.player.setFrame(this.idleFrameFor(this.facing));
     this.cameras.main.setBounds(0, 0, target.width * this.tileSize, target.height * this.tileSize);
     this.cameras.main.centerOn(position.x, position.y);
+    if (this.inputEnabled) this.syncMusic();
     this.bus.emit('hud:message', { speaker: null, text: `Has llegado a ${target.name}.`, blocking: false });
   }
 
@@ -430,14 +432,8 @@ export class RpgScene extends Phaser.Scene {
 
   private setupAudio(): void {
     const startMusic = (): void => {
-      if (this.music || !this.inputEnabled) return;
-      const resourceId = this.project.audio.musicResourceId;
-      if (!this.cache.audio.exists(resourceId)) return;
-      this.music = this.sound.add(resourceId, {
-        loop: true,
-        volume: this.project.audio.musicVolume,
-      });
-      this.music.play();
+      if (!this.inputEnabled) return;
+      this.syncMusic();
     };
     this.startMusic = startMusic;
 
@@ -446,6 +442,37 @@ export class RpgScene extends Phaser.Scene {
     } else {
       startMusic();
     }
+  }
+
+  /** Musica efectiva: la del mapa actual si define una, si no la global del proyecto. */
+  private desiredMusicId(): string | null {
+    const resourceId = this.mapDef?.musicResourceId ?? this.project.audio.musicResourceId;
+    return resourceId && resourceId.trim().length > 0 ? resourceId : null;
+  }
+
+  private stopMusic(): void {
+    if (!this.music) return;
+    this.music.stop();
+    this.music.destroy();
+    this.music = null;
+    this.musicId = null;
+  }
+
+  /** Ajusta la musica en reproduccion a la del mapa actual (cambia de pista al viajar). */
+  private syncMusic(): void {
+    const resourceId = this.desiredMusicId();
+    if (resourceId === this.musicId) {
+      if (this.music?.isPaused) this.music.resume();
+      return;
+    }
+    this.stopMusic();
+    if (!resourceId || !this.cache.audio.exists(resourceId)) return;
+    this.music = this.sound.add(resourceId, {
+      loop: true,
+      volume: this.project.audio.musicVolume,
+    });
+    this.musicId = resourceId;
+    this.music.play();
   }
 
   // -------------------------------------------------------------------------
