@@ -28,6 +28,10 @@ export interface RpgState {
   readonly quests: QuestState;
   readonly visitedMapIds: readonly string[];
   readonly eggs: readonly EggState[];
+  /** Variables de evento (Fase 6, D-030). */
+  readonly variables: Readonly<Record<string, number>>;
+  /** Eventos `once` ya ejecutados, con clave `mapId:eventId`. */
+  readonly completedEvents: readonly string[];
 }
 
 export function emptyRpgState(): RpgState {
@@ -39,6 +43,8 @@ export function emptyRpgState(): RpgState {
     quests: {},
     visitedMapIds: [],
     eggs: [],
+    variables: {},
+    completedEvents: [],
   };
 }
 
@@ -56,6 +62,8 @@ export function createInitialRpgState(project: Project): RpgState {
     quests: createInitialQuestState(project),
     visitedMapIds: [],
     eggs: [],
+    variables: {},
+    completedEvents: [],
   };
 }
 

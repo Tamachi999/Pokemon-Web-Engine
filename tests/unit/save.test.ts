@@ -73,7 +73,7 @@ describe('codec de guardado', () => {
 
   it('rechaza versiones de formato no soportadas', () => {
     const raw = JSON.parse(serializeSave(createSave(PROJECT_ID, SNAPSHOT, SAVED_AT))) as Record<string, unknown>;
-    raw.formatVersion = 3;
+    raw.formatVersion = 4;
     expect(migrateSave(raw)).toBeNull();
     raw.formatVersion = '2';
     expect(migrateSave(raw)).toBeNull();

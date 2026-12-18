@@ -515,13 +515,14 @@ describe('migracion de formato v1 a v3', () => {
     legacy.formatVersion = 1;
     delete legacy.maps[0]!.connections;
     delete legacy.maps[0]!.encounters;
-    for (const key of ['creatureTypes', 'moves', 'creatures', 'items', 'shops', 'quests', 'economy']) {
+    delete legacy.maps[0]!.events;
+    for (const key of ['creatureTypes', 'moves', 'creatures', 'items', 'shops', 'quests', 'economy', 'abilities', 'battles', 'scripts']) {
       delete legacy[key];
     }
     const result = parseProject(legacy);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.project.formatVersion).toBe(3);
+    expect(result.project.formatVersion).toBe(4);
     expect(result.project.creatures).toEqual([]);
     expect(result.project.economy).toEqual({ startingMoney: 0, currencyName: 'monedas' });
     expect(result.project.maps[0]?.connections).toEqual([]);

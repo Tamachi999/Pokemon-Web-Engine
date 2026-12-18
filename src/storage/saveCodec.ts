@@ -1,6 +1,13 @@
 // Codec puro del guardado local. Sin DOM ni Phaser: todo se puede probar con Vitest.
 
-import { RPG_MAX_LEVEL, RPG_MAX_MONEY, RPG_MIN_LEVEL } from '../projects/model';
+import {
+  EVENT_VARIABLE_MAX,
+  EVENT_VARIABLE_PATTERN,
+  MAX_EVENT_VARIABLES,
+  RPG_MAX_LEVEL,
+  RPG_MAX_MONEY,
+  RPG_MIN_LEVEL,
+} from '../projects/model';
 import { MAX_EGGS, type EggState } from '../rpg/breeding';
 import { MAX_KNOWN_MOVES, PARTY_MAX, type CreatureInstance, type CreatureMoveSlot } from '../rpg/creatureLogic';
 import { emptyRpgState, type RpgState } from '../rpg/gameState';
@@ -8,7 +15,8 @@ import { MAX_ITEM_QUANTITY, type Bag, type BagItem } from '../rpg/inventory';
 import type { QuestProgress, QuestState } from '../rpg/quests';
 import { isDirection, type Direction } from '../shared/grid';
 
-export const SAVE_FORMAT_VERSION = 2 as const;
+export const SAVE_FORMAT_VERSION = 3 as const;
+const MAX_COMPLETED_EVENTS = 1000;
 
 const MAX_BOX_CREATURES = 600;
 const MAX_BAG_ITEMS = 200;
@@ -70,6 +78,8 @@ function cloneRpgState(state: RpgState): RpgState {
     ),
     visitedMapIds: [...state.visitedMapIds],
     eggs: state.eggs.map((egg) => ({ ...egg, inheritedMoveIds: [...egg.inheritedMoveIds] })),
+    variables: { ...state.variables },
+    completedEvents: [...state.completedEvents],
   };
 }
 
@@ -210,6 +220,14 @@ function parseEgg(value: unknown): EggState | null {
   return { uid: value.uid, speciesId: value.speciesId, stepsRemaining: value.stepsRemaining, inheritedMoveIds };
 }
 
+function parseRpgStateV2(value: unknown): RpgState | null {
+  if (!isRecord(value)) return null;
+  const candidate: Record<string, unknown> = { ...value };
+  if (candidate.variables === undefined) candidate.variables = {};
+  if (candidate.completedEvents === undefined) candidate.completedEvents = [];
+  return parseRpgState(candidate);
+}
+
 function parseRpgState(value: unknown): RpgState | null {
   if (!isRecord(value)) return null;
   const party = parseCreatureList(value.party, PARTY_MAX);
@@ -235,17 +253,39 @@ function parseRpgState(value: unknown): RpgState | null {
     if (!egg || allUids.has(egg.uid) || eggs.some((item) => item.uid === egg.uid)) return null;
     eggs.push(egg);
   }
-  return { party, box, activeIndex: value.activeIndex, bag, quests, visitedMapIds, eggs };
+  const variables = parseVariables(value.variables);
+  if (!variables) return null;
+  if (!Array.isArray(value.completedEvents) || value.completedEvents.length > MAX_COMPLETED_EVENTS) return null;
+  const completedEvents: string[] = [];
+  for (const rawEvent of value.completedEvents) {
+    if (!isNonEmptyString(rawEvent) || rawEvent.length > 120 || completedEvents.includes(rawEvent)) return null;
+    completedEvents.push(rawEvent);
+  }
+  return { party, box, activeIndex: value.activeIndex, bag, quests, visitedMapIds, eggs, variables, completedEvents };
+}
+
+function parseVariables(value: unknown): Record<string, number> | null {
+  if (!isRecord(value)) return null;
+  const entries = Object.entries(value);
+  if (entries.length > MAX_EVENT_VARIABLES) return null;
+  const variables: Record<string, number> = {};
+  for (const [name, raw] of entries) {
+    if (!EVENT_VARIABLE_PATTERN.test(name)) return null;
+    if (!isIntInRange(raw, -EVENT_VARIABLE_MAX, EVENT_VARIABLE_MAX)) return null;
+    variables[name] = raw;
+  }
+  return variables;
 }
 
 /**
  * Valida y migra un guardado ya deserializado.
- * v1 (Fase 1) se migra a v2 añadiendo un estado RPG vacío; el motor lo completa
- * con la partida inicial (compañera, mochila y misiones del proyecto actual).
+ * v1 (Fase 1) y v2 (Fase 5) se migran a v3; los campos RPG que falten quedan
+ * vacios y el motor completa la partida inicial si no hay equipo.
  */
 export function migrateSave(value: unknown): GameSave | null {
   if (!isRecord(value)) return null;
-  if (value.formatVersion !== 1 && value.formatVersion !== SAVE_FORMAT_VERSION) return null;
+  const version = value.formatVersion;
+  if (version !== 1 && version !== 2 && version !== SAVE_FORMAT_VERSION) return null;
   if (!isNonEmptyString(value.projectId)) return null;
   if (!isNonEmptyString(value.mapId)) return null;
   if (!isNonEmptyString(value.savedAt) || Number.isNaN(Date.parse(value.savedAt))) return null;
@@ -264,8 +304,12 @@ export function migrateSave(value: unknown): GameSave | null {
   }
 
   let rpg: RpgState;
-  if (value.formatVersion === 1) {
+  if (version === 1) {
     rpg = emptyRpgState();
+  } else if (version === 2) {
+    const parsed = parseRpgStateV2(value.rpg);
+    if (!parsed) return null;
+    rpg = parsed;
   } else {
     const parsed = parseRpgState(value.rpg);
     if (!parsed) return null;

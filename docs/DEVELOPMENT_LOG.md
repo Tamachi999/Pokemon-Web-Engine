@@ -316,5 +316,20 @@
 - **Verificación automática:** `npm run typecheck` sin errores; `npm test` 21 archivos / 266 pruebas en verde; `npm run build` correcto; servidor Vite 200.
 - **Pendientes:** verificación manual de la Fase 5 en el móvil (lista consolidada en `docs/TESTING.md`); Fase 4 sigue pendiente de verificación manual.
 
+## Sesión 25 — Fase 6: formato v4, motor de combate, eventos y scripts controlados (2026-12-17)
+- **Motivo:** iniciar la Fase 6 por la lógica pura desacoplada de UI y Phaser, con datos de proyecto versionados.
+- **Decisión (D-030):** proyecto v4 (habilidades, combates, scripts, eventos por mapa, categoría/estado de movimiento y habilidad de criatura), estados quemadura/veneno/parálisis/sueño, motor de combate puro con RNG inyectable (`battle.ts`, `ai.ts`, `battleFlow.ts`), motor de eventos y DSL controlado sin `eval` (`src/events/`), y guardado v3 con variables y eventos completados que migra v1/v2.
+- **Lógica:** `src/combat/battle.ts`, `ai.ts`, `battleFlow.ts`; `src/events/scriptParser.ts`, `eventEngine.ts`; `src/projects/{model,validate,sampleProject}.ts` v4 con migración v1/v2/v3; `src/rpg/gameState.ts` y `src/storage/saveCodec.ts` v3.
+- **Pruebas:** `tests/unit/combat.test.ts` (14), `tests/unit/events.test.ts` (13), `tests/unit/eventOps.test.ts` (4); actualizadas `project.test.ts`, `save.test.ts`, `mapOps.test.ts` y `creatureLogic.test.ts`.
+- **Verificación automática:** `npm run typecheck` sin errores; `npm test` 24 archivos / 297 pruebas en verde; `npm run build` correcto.
+
+## Sesión 26 — Fase 6: integración jugable, superposición de combate y pestaña Eventos (2026-12-17)
+- **Motivo:** hacer jugable el combate y editables los eventos, combates y scripts desde la interfaz táctil.
+- **Motor y escena:** `events.ts` cambia `rpg:encounter` por `rpg:battle`; `RpgGameHandle` expone `submitBattleTurn` y `closeBattle`; `RpgScene` inicia combate salvaje al pisar hierba, ejecuta eventos `map-start`/`enter-tile`/`interact` con diálogos, objetos, dinero, variables, sonido, animación, teletransporte y combate de entrenador, y bloquea movimiento/interacción durante el combate.
+- **Interfaz:** `StudioApp` añade superposición de combate (rivales, activos, PS, estados, movimientos/PP, cambio, curación, captura, huida, plan de órdenes en dobles, registro y Continuar), bloqueo de guardado durante combate y pestaña **Eventos**; nueva `EventEditorView` (eventos por mapa, combates y scripts); `RpgDataEditorView` añade **Habilidades** y campos de categoría/estado de movimiento; `CreatureEditorView` añade selector de habilidad; `src/editor/eventOps.ts` con operaciones puras y guardas de uso; estilos `.rpg-battle-*` y `.ev-*`.
+- **Documentación:** `docs/DECISIONS.md` (D-030), `docs/ARCHITECTURE.md` (sección 25), `docs/ROADMAP.md` (Fase 6 implementada con verificación manual pendiente), `docs/TESTING.md` (listas de Fase 6), `README.md` y este registro.
+- **Verificación automática:** `npm run typecheck` sin errores; `npm test` 24 archivos / 297 pruebas en verde; `npm run build` correcto; servidor Vite 200.
+- **Pendientes:** verificación manual de la Fase 6 en el móvil (lista consolidada en `docs/TESTING.md`); Fases 4 y 5 siguen pendientes de verificación manual. Sin animaciones de sprites en combate ni acciones de evento de movimiento de personajes (futuras fases).
+
 ## Próxima tarea concreta
-Verificación manual en el móvil de la Fase 5 con la lista consolidada de `docs/TESTING.md` (y de la Fase 4 si sigue pendiente); cuando el usuario la acepte, iniciar la Fase 6 (combate y eventos) por el motor de combate desacoplado de la UI.
+Verificación manual en el móvil de la Fase 6 con la lista consolidada de `docs/TESTING.md` (y de las Fases 4 y 5 si siguen pendientes). Si se acepta, iniciar la Fase 7 (exportación de juego web independiente) planificando antes la decisión arquitectónica correspondiente.

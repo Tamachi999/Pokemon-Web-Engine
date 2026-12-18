@@ -11,7 +11,7 @@ Verificar que las funcionalidades son reales, persistentes y compatibles, no sol
 - Compatibilidad: navegadores de escritorio y móviles objetivo.
 
 ## Herramientas (Fases 1–5)
-- **Vitest 5.1.2** en entorno `node`: `npm test` (21 archivos, 266 pruebas en la Fase 5).
+- **Vitest 5.1.2** en entorno `node`: `npm test` (24 archivos, 297 pruebas en la Fase 6).
 - **TypeScript 6.0.3** en modo estricto: `npm run typecheck`.
 - **Vite 8.4.4**: `npm run build` y `npm run preview` para comprobar el build servido.
 - **E2E:** pendiente de adoptar Playwright (D-008); no instalado en Termux. La verificación visual se realiza manualmente con `npm run dev` en el navegador.
@@ -135,16 +135,38 @@ Una tarea solo se considera terminada si:
 11. **NPC con tienda:** en Mapa editar un NPC, asignarle una tienda con el selector, guardar, pulsar «Probar mapa» y comprobar que al hablarle se abre esa tienda; volver a «Sin tienda» y comprobar que vuelve al diálogo normal. Intentar eliminar una tienda usada por un NPC (debe bloquearse).
 12. **Portabilidad:** exportar el proyecto con criaturas, datos RPG y encuentros editados e importarlo de nuevo; comprobar que todo se conserva y que el juego funciona con los datos importados.
 
+
+## Verificación manual pendiente de la Fase 6 (navegador/móvil)
+1. **Encuentro salvaje y combate individual:** reiniciar, caminar por la hierba hasta que aparezca un encuentro (20 %). Comprobar que se abre la superposición de combate (no la captura directa), nombre/nivel/tipos y PS del rival, PS/PP y movimientos de Brote, y registro de inicio. Elegir un movimiento y comprobar orden por velocidad, consumo de PP, eficacia/STAB/crítico, mensajes, PS actualizados y estado tras el turno. Comprobar que el personaje no se mueve y que Equipo/Mochila/Misiones no se abren durante el combate.
+2. **Objetos, cambio y Forcejeo:** usar una poción con una criatura herida (consume 1, cura y termina el turno; con PS llenos debe rechazarse); con dos criaturas en el equipo cambiar a la otra (entra al campo, el rival ataca); gastar todos los PP de un movimiento y comprobar que queda deshabilitado y aparece «Forcejeo (sin PP)».
+3. **Captura y huida (salvaje):** lanzar esferas con probabilidad visible: al fallar se consume la esfera y el combate sigue; al capturar aparece en el equipo o en la caja si hay 6, se registra la misión de captura y el combate termina con Continuar; con 0 esferas se indica y se puede huir. Comprobar que «Huir» cierra el combate sin recompensa y que en combate de entrenador no se puede capturar ni huir.
+4. **Estados y habilidades:** usar un movimiento de estado (p. ej. Polvo soñífero) y comprobar que aplica sueño/parálisis/veneno/quemadura una sola vez, que el daño residual de veneno/quemadura se aplica al final del turno y que Charquito (concha hermética) no puede ser envenenado. Comprobar que Brote con hoja-viva hace más daño con movimientos de tipo Planta (STAB + habilidad).
+5. **Derrota, victoria y experiencia:** ganar un combate salvaje y comprobar mensajes de victoria, XP, subida de nivel/aprendizaje/evolución y dinero si aplica; perder contra un rival fuerte y comprobar el mensaje de derrota y que el equipo queda recuperado con PS y PP completos. Comprobar que no se puede guardar mientras el combate está activo.
+6. **Evento de bienvenida (map-start + script + once):** en partida nueva entrar en la pradera y comprobar el diálogo de bienvenida de Bruno (incluye la rama del script y el aviso de misión); recargar/reiniciar y comprobar que el evento ya no se repite en la misma partida (guardar y recargar también debe recordarlo si se guardó tras él).
+7. **Evento de combate de entrenadora:** en la pradera colocarse en la casilla (10,8) mirando hacia Ana (NPC) y pulsar Interactuar; debe iniciarse el combate individual «Reto de la entrenadora Ana» con 2 rivales, sin captura/huida, recompensa en dinero y XP al ganar; comprobar que los rivales en reserva entran al debilitarse el activo. Tras ganar, el evento «una vez» no debe volver a dispararse.
+8. **Evento interactuar / pisar casilla / teletransporte:** crear en la pestaña **Eventos** un evento por mapa con condición (misión/objeto/variable) y acciones de diálogo, dar objeto/dinero, cambiar variable, sonido, animación y teletransporte; guardar/Probar mapa y comprobar cada efecto, que las condiciones bloquean la ejecución, que las acciones posteriores al teletransporte no se ejecutan y que se guardan variables/eventos completados en la partida.
+9. **Editor de eventos:** en la pestaña **Eventos** crear, editar y eliminar eventos por mapa (cambiar mapa, disparador, coordenadas, «una vez», condiciones y las 9 acciones con sus campos), combates (individual/doble, 1–6 rivales, recompensa y textos) y scripts (código válido/erróneo con error de línea, referencia a objeto/mapa/animación/audio inexistente). Comprobar guardas de borrado (combate/evento/script/habilidad en uso) y Deshacer/Rehacer en Mapa.
+10. **Datos RPG y Criaturas:** en **Datos RPG → Habilidades** crear/editar/eliminar habilidades de los tres tipos y comprobar que no se puede eliminar una usada; en Movimientos comprobar categoría y efecto de estado; en Criaturas asignar habilidad y verificar que se guarda y se aplica en combate.
+11. **Guardado v3 y migración:** con variables de evento y eventos completados pulsar Guardar, recargar y comprobar que persisten junto con el equipo/mochila; comprobar que un guardado v2/v1 existente migra sin errores. Comprobar que el botón Reiniciar borra variables/eventos completados y vuelve a la partida inicial.
+12. **Portabilidad v4:** exportar el proyecto con habilidades, combates, scripts y eventos y reimportarlo; comprobar que todo se conserva y funciona en el juego. Un proyecto v3 antiguo debe migrar a v4 con listas vacías.
+
+## Lista consolidada de verificación manual pendiente (Fase 6)
+- [ ] Superposición de combate: movimientos con PP, orden de turno, daño/eficacia/STAB/crítico, objetos, cambio, Forcejeo, captura/huida y bloqueo de guardado/paneles.
+- [ ] Estados y habilidades (incluida inmunidad de Charquito), IA enemiga, experiencia/dinero/misiones, derrota con recuperación y combates dobles/dobles con reserva.
+- [ ] Eventos: bienvenida `map-start` con script y `once`, reto de Ana `interact`, `enter-tile`, condiciones, teletransporte, sonido/animación y variables persistidas.
+- [ ] Pestaña **Eventos** (eventos/combates/scripts), **Habilidades** en Datos RPG, categoría/estado de movimiento, habilidad en Criaturas, guardas de borrado y Deshacer/Rehacer.
+- [ ] Guardado v3 con variables/eventos completados, migración v1/v2 y proyecto v4 con migración v3.
+
 ## Lista consolidada de verificación manual pendiente (Fase 5)
 - [ ] Barra RPG, panel Equipo/Mochila/Misiones/Crianza y bloqueo de movimiento con modales abiertos.
 - [ ] Encuentros en hierba, captura con éxito/fallo/huida, caja al superar 6 criaturas y experiencia/subida de nivel/evolución.
 - [ ] Misión «Primer equipo», recompensa única y tienda de Tendera Marta (compra, dinero insuficiente, stock).
 - [ ] Crianza: compatibilidad, huevo, pasos y eclosión al equipo o a la caja.
 - [ ] Guardado v2 y migración de un guardado v1 real.
-- [ ] Pestaña **Criaturas**, pestaña **Datos RPG** (7 secciones), selector de tienda en NPC y exportación/importación portable con datos RPG.
+- [ ] Pestaña **Criaturas**, pestaña **Datos RPG** (7 secciones; en Fase 6 se añadió Habilidades), selector de tienda en NPC y exportación/importación portable con datos RPG. Nota: el «encuentro salvaje con captura directa» de la Fase 5 se sustituyó en la Fase 6 por combate real, por lo que esa parte se verifica en la lista de Fase 6.
 
 ## Lista consolidada de verificación manual pendiente (Fase 4)
-- [ ] Layout tipo Unity en escritorio (≥1024 px), horizontal (600–1023 px) y cajones en móvil vertical (<600 px), con las nuevas pestañas **Animación**, **Audio**, **Criaturas** y **Datos RPG** visibles y desplazables en la barra de pestañas.
+- [ ] Layout tipo Unity en escritorio (≥1024 px), horizontal (600–1023 px) y cajones en móvil vertical (<600 px), con las nuevas pestañas **Animación**, **Audio**, **Criaturas**, **Datos RPG** y **Eventos** visibles y desplazables en la barra de pestañas.
 - [ ] Editor de pixel art, sprites y tilesets: herramientas táctiles, selección/portapapeles, capas, rejillas configurables, guardado en el mismo recurso y restauración del original, bloqueo de ranuras y rechazo de PNG >512 px.
 - [ ] Editor de mapas: pintar/borrar, entidades, conexiones, guardar/descartar y Deshacer/Rehacer (D-023).
 - [ ] Editor de animaciones (secciones anteriores de este documento): lista, formulario, rejilla, reproducción/onion skin, línea de tiempo, cuatro direcciones, protagonista, exportación PNG/JSON y guardado del proyecto.

@@ -5,6 +5,7 @@ import type { Direction } from '../shared/grid';
 import { DIRECTIONS } from '../shared/grid';
 import {
   PROJECT_FORMAT_VERSION,
+  type AbilityDef,
   type AnimationDef,
   type CreatureDef,
   type ItemDef,
@@ -154,6 +155,7 @@ function createSampleRpgData(): {
   shops: Project['shops'];
   quests: QuestDef[];
   economy: Project['economy'];
+  abilities: AbilityDef[];
 } {
   const creatureTypes: TypeDef[] = [
     { id: 'normal', name: 'Normal', strongAgainst: [], weakAgainst: [] },
@@ -171,6 +173,7 @@ function createSampleRpgData(): {
       accuracy: 100,
       pp: 35,
       description: 'Embestida sencilla de fuerza normal.',
+      category: 'physical',
     },
     {
       id: 'golpe-fuerte',
@@ -180,6 +183,7 @@ function createSampleRpgData(): {
       accuracy: 95,
       pp: 15,
       description: 'Golpe seco con bastante potencia.',
+      category: 'physical',
     },
     {
       id: 'ascua',
@@ -189,6 +193,8 @@ function createSampleRpgData(): {
       accuracy: 100,
       pp: 25,
       description: 'Lanza una pequena chispa ardiente.',
+      category: 'special',
+      status: { status: 'burn', chance: 20, target: 'target' },
     },
     {
       id: 'llamarada',
@@ -198,6 +204,7 @@ function createSampleRpgData(): {
       accuracy: 90,
       pp: 10,
       description: 'Una llamarada intensa que puede fallar.',
+      category: 'special',
     },
     {
       id: 'burbuja',
@@ -207,6 +214,7 @@ function createSampleRpgData(): {
       accuracy: 100,
       pp: 25,
       description: 'Dispara burbujas a presion.',
+      category: 'special',
     },
     {
       id: 'chorro-agua',
@@ -216,6 +224,7 @@ function createSampleRpgData(): {
       accuracy: 95,
       pp: 15,
       description: 'Un chorro de agua concentrado.',
+      category: 'special',
     },
     {
       id: 'latigo-verde',
@@ -225,6 +234,7 @@ function createSampleRpgData(): {
       accuracy: 100,
       pp: 25,
       description: 'Golpea con un tallo flexible.',
+      category: 'special',
     },
     {
       id: 'hoja-afilada',
@@ -234,6 +244,39 @@ function createSampleRpgData(): {
       accuracy: 95,
       pp: 20,
       description: 'Corta con una hoja muy afilada.',
+      category: 'special',
+    },
+    {
+      id: 'polvo-sonifero',
+      name: 'Polvo somnífero',
+      typeId: 'grass',
+      power: 0,
+      accuracy: 80,
+      pp: 15,
+      description: 'Esparce un polvo que deja dormida a la criatura rival.',
+      category: 'status',
+      status: { status: 'sleep', chance: 100, target: 'target' },
+    },
+  ];
+
+  const abilities: AbilityDef[] = [
+    {
+      id: 'hoja-viva',
+      name: 'Hoja viva',
+      description: 'Potencia un 50 % los movimientos de tipo Planta.',
+      effect: { kind: 'type-boost', typeId: 'grass', percent: 150 },
+    },
+    {
+      id: 'piel-ignea',
+      name: 'Piel ígnea',
+      description: 'Potencia un 50 % los movimientos de tipo Fuego.',
+      effect: { kind: 'type-boost', typeId: 'fire', percent: 150 },
+    },
+    {
+      id: 'concha-hermetica',
+      name: 'Concha hermética',
+      description: 'Impide sufrir veneno.',
+      effect: { kind: 'status-immunity', status: 'poison' },
     },
   ];
 
@@ -251,11 +294,13 @@ function createSampleRpgData(): {
       learnset: [
         { level: 1, moveId: 'latigo-verde' },
         { level: 7, moveId: 'hoja-afilada' },
+        { level: 9, moveId: 'polvo-sonifero' },
       ],
       evolutions: [{ toId: 'frondoso', level: 16 }],
       breeding: baseBreeding(['planta']),
       rarity: 'common',
       habitat: 'Pradera',
+      abilityId: 'hoja-viva',
     },
     {
       id: 'frondoso',
@@ -269,12 +314,14 @@ function createSampleRpgData(): {
       learnset: [
         { level: 1, moveId: 'latigo-verde' },
         { level: 7, moveId: 'hoja-afilada' },
+        { level: 9, moveId: 'polvo-sonifero' },
         { level: 16, moveId: 'golpe-fuerte' },
       ],
       evolutions: [],
       breeding: baseBreeding(['planta']),
       rarity: 'uncommon',
       habitat: 'Bosque',
+      abilityId: 'hoja-viva',
     },
     {
       id: 'llamita',
@@ -294,6 +341,7 @@ function createSampleRpgData(): {
       breeding: baseBreeding(['llama']),
       rarity: 'uncommon',
       habitat: 'Sendero',
+      abilityId: 'piel-ignea',
     },
     {
       id: 'charquito',
@@ -313,6 +361,7 @@ function createSampleRpgData(): {
       breeding: baseBreeding(['agua']),
       rarity: 'common',
       habitat: 'Estanque',
+      abilityId: 'concha-hermetica',
     },
   ];
 
@@ -375,12 +424,32 @@ function createSampleRpgData(): {
     shops,
     quests,
     economy: { startingMoney: 1000, currencyName: 'monedas' },
+    abilities,
   };
 }
 
 export function createSampleProject(): Project {
-  const map = createStarterMap();
-
+  const map: ProjectMap = {
+    ...createStarterMap(),
+    events: [
+      {
+        id: 'bienvenida',
+        name: 'Bienvenida a la pradera',
+        trigger: { kind: 'map-start' },
+        conditions: [],
+        actions: [{ kind: 'run-script', scriptId: 'saludo-pradera' }],
+        once: true,
+      },
+      {
+        id: 'reto-ana',
+        name: 'Reto de la entrenadora Ana',
+        trigger: { kind: 'interact', tileX: 10, tileY: 8 },
+        conditions: [],
+        actions: [{ kind: 'start-battle', battleId: 'entrenador-ana' }],
+        once: false,
+      },
+    ],
+  };
   const project: Project = {
     formatVersion: PROJECT_FORMAT_VERSION,
     projectId: STARTER_PROJECT_ID,
@@ -428,6 +497,36 @@ export function createSampleProject(): Project {
     ],
     maps: [map],
     startMapId: STARTER_MAP_ID,
+    battles: [
+      {
+        id: 'entrenador-ana',
+        name: 'Entrenadora Ana',
+        kind: 'single',
+        enemies: [
+          { speciesId: 'charquito', level: 4 },
+          { speciesId: 'llamita', level: 4 },
+        ],
+        rewardMoney: 300,
+        intro: 'Ana te reta a un combate de entrenadores.',
+        victoryText: '¡Has ganado el combate de Ana!',
+        defeatText: 'Ana gana el combate. ¡Entrena y vuelve a intentarlo!',
+      },
+    ],
+    scripts: [
+      {
+        id: 'saludo-pradera',
+        name: 'Saludo de la pradera',
+        code: [
+          'say "Bienvenido a la pradera de prueba."',
+          'if quest-completed primer-equipo',
+          '  say "Ya tienes tu primer equipo. ¡Buen trabajo!"',
+          'else',
+          '  say "Habla con Bruno y explora la hierba alta."',
+          'endif',
+          'add veces-saludo 1',
+        ].join('\n'),
+      },
+    ],
     audio: {
       musicResourceId: 'audio-town-theme',
       musicVolume: 0.35,

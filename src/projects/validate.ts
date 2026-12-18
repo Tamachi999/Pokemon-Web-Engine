@@ -7,6 +7,10 @@ import {
 } from '../assets/library';
 import { DIRECTIONS, isDirection, type Direction } from '../shared/grid';
 import {
+  BATTLE_STATUSES,
+  EVENT_VARIABLE_MAX,
+  EVENT_VARIABLE_PATTERN,
+  MOVE_CATEGORIES,
   PROJECT_FORMAT_VERSION,
   RPG_DESCRIPTION_MAX,
   RPG_ID_PATTERN,
@@ -18,6 +22,7 @@ import {
   type Project,
   type ProjectMap,
 } from './model';
+import { parseScript } from '../events/scriptParser';
 
 export type ValidationResult =
   | { readonly ok: true; readonly project: Project }
@@ -433,6 +438,46 @@ function validateRpgData(
     }
   });
 
+  // Habilidades (Fase 6)
+  const abilityIds = new Set<string>();
+  const rawAbilities = readList(value.abilities, 'abilities', errors);
+  rawAbilities.forEach((raw, index) => {
+    const context = `abilities[${index}]`;
+    if (!isRecord(raw)) {
+      errors.push(`${context} debe ser un objeto.`);
+      return;
+    }
+    checkRpgId(raw.id, context, abilityIds, 'abilities', errors);
+    checkRpgName(raw.name, `${context}.name`, errors);
+    checkRpgDescription(raw.description, `${context}.description`, errors);
+    if (!isRecord(raw.effect) || typeof raw.effect.kind !== 'string') {
+      errors.push(`${context}.effect debe ser un objeto con kind.`);
+      return;
+    }
+    const effect = raw.effect;
+    if (effect.kind === 'type-boost') {
+      if (!isRpgId(effect.typeId) || !typeIds.has(effect.typeId)) {
+        errors.push(`${context}.effect.typeId: tipo inexistente.`);
+      }
+      if (!isBoundedInt(effect.percent, 110, 200)) {
+        errors.push(`${context}.effect.percent debe ser un entero entre 110 y 200.`);
+      }
+    } else if (effect.kind === 'status-immunity') {
+      if (typeof effect.status !== 'string' || !(BATTLE_STATUSES as readonly string[]).includes(effect.status)) {
+        errors.push(`${context}.effect.status debe ser burn, poison, paralysis o sleep.`);
+      }
+    } else if (effect.kind === 'pinch-boost') {
+      if (effect.stat !== 'attack' && effect.stat !== 'specialAttack') {
+        errors.push(`${context}.effect.stat debe ser attack o specialAttack.`);
+      }
+      if (!isBoundedInt(effect.percent, 110, 200)) {
+        errors.push(`${context}.effect.percent debe ser un entero entre 110 y 200.`);
+      }
+    } else {
+      errors.push(`${context}.effect.kind debe ser type-boost, status-immunity o pinch-boost.`);
+    }
+  });
+
   // Movimientos
   const moveIds = new Set<string>();
   const rawMoves = readList(value.moves, 'moves', errors);
@@ -451,6 +496,34 @@ function validateRpgData(
     if (!isBoundedInt(raw.power, 0, 250)) errors.push(`${context}.power debe ser un entero entre 0 y 250.`);
     if (!isBoundedInt(raw.accuracy, 1, 100)) errors.push(`${context}.accuracy debe ser un entero entre 1 y 100.`);
     if (!isBoundedInt(raw.pp, 1, 64)) errors.push(`${context}.pp debe ser un entero entre 1 y 64.`);
+    if (raw.category !== undefined && (typeof raw.category !== 'string' || !(MOVE_CATEGORIES as readonly string[]).includes(raw.category))) {
+      errors.push(`${context}.category debe ser physical, special o status.`);
+    }
+    const category = typeof raw.category === 'string' && (MOVE_CATEGORIES as readonly string[]).includes(raw.category)
+      ? raw.category
+      : raw.power === 0
+        ? 'status'
+        : 'physical';
+    if (raw.power === 0 && category !== 'status') {
+      errors.push(`${context}.power debe ser mayor que 0 salvo en movimientos de estado.`);
+    }
+    if (raw.status !== undefined) {
+      if (!isRecord(raw.status)) {
+        errors.push(`${context}.status debe ser un objeto.`);
+      } else {
+        if (typeof raw.status.status !== 'string' || !(BATTLE_STATUSES as readonly string[]).includes(raw.status.status)) {
+          errors.push(`${context}.status.status debe ser burn, poison, paralysis o sleep.`);
+        }
+        if (!isBoundedInt(raw.status.chance, 1, 100)) {
+          errors.push(`${context}.status.chance debe ser un entero entre 1 y 100.`);
+        }
+        if (raw.status.target !== 'target' && raw.status.target !== 'self') {
+          errors.push(`${context}.status.target debe ser target o self.`);
+        }
+      }
+    } else if (category === 'status') {
+      errors.push(`${context}.status es obligatorio en movimientos de estado.`);
+    }
   });
 
   // Criaturas
@@ -594,6 +667,9 @@ function validateRpgData(
       if (category !== null && category !== 'audio') {
         errors.push(`${context}.cryResourceId debe referenciar un recurso de audio.`);
       }
+    }
+    if (raw.abilityId !== undefined && (!isRpgId(raw.abilityId) || !abilityIds.has(raw.abilityId))) {
+      errors.push(`${context}.abilityId: habilidad inexistente.`);
     }
   });
 
@@ -831,6 +907,253 @@ function validateRpgData(
         ) {
           errors.push(`${encContext}.weight debe ser un numero positivo (maximo 10000).`);
         }
+      });
+    });
+  }
+
+  // Combates de entrenador (Fase 6)
+  const battleIds = new Set<string>();
+  const rawBattles = readList(value.battles, 'battles', errors);
+  rawBattles.forEach((raw, index) => {
+    const context = `battles[${index}]`;
+    if (!isRecord(raw)) {
+      errors.push(`${context} debe ser un objeto.`);
+      return;
+    }
+    checkRpgId(raw.id, context, battleIds, 'battles', errors);
+    checkRpgName(raw.name, `${context}.name`, errors);
+    const kind = raw.kind;
+    if (kind !== 'single' && kind !== 'double') {
+      errors.push(`${context}.kind debe ser single o double.`);
+    }
+    if (!Array.isArray(raw.enemies) || raw.enemies.length < 1 || raw.enemies.length > 6) {
+      errors.push(`${context}.enemies debe contener entre 1 y 6 criaturas.`);
+    } else {
+      if (kind === 'double' && raw.enemies.length < 2) {
+        errors.push(`${context}.enemies debe tener al menos 2 criaturas en un combate doble.`);
+      }
+      raw.enemies.forEach((enemy, enemyIndex) => {
+        const enemyContext = `${context}.enemies[${enemyIndex}]`;
+        if (!isRecord(enemy)) {
+          errors.push(`${enemyContext} debe ser un objeto.`);
+          return;
+        }
+        if (!isRpgId(enemy.speciesId) || !creatureIds.has(enemy.speciesId)) {
+          errors.push(`${enemyContext}.speciesId: criatura inexistente.`);
+        }
+        if (!isBoundedInt(enemy.level, RPG_MIN_LEVEL, RPG_MAX_LEVEL)) {
+          errors.push(`${enemyContext}.level debe estar entre ${RPG_MIN_LEVEL} y ${RPG_MAX_LEVEL}.`);
+        }
+      });
+    }
+    if (!isBoundedInt(raw.rewardMoney, 0, RPG_MAX_MONEY)) {
+      errors.push(`${context}.rewardMoney debe ser un entero entre 0 y ${RPG_MAX_MONEY}.`);
+    }
+    for (const field of ['intro', 'victoryText', 'defeatText'] as const) {
+      if (!isNonEmptyString(raw[field]) || raw[field].trim().length > RPG_DESCRIPTION_MAX) {
+        errors.push(`${context}.${field} debe tener entre 1 y ${RPG_DESCRIPTION_MAX} caracteres.`);
+      }
+    }
+  });
+
+  // Scripts controlados (Fase 6)
+  const scriptIds = new Set<string>();
+  const rawScripts = readList(value.scripts, 'scripts', errors);
+  rawScripts.forEach((raw, index) => {
+    const context = `scripts[${index}]`;
+    if (!isRecord(raw)) {
+      errors.push(`${context} debe ser un objeto.`);
+      return;
+    }
+    checkRpgId(raw.id, context, scriptIds, 'scripts', errors);
+    checkRpgName(raw.name, `${context}.name`, errors);
+    if (typeof raw.code !== 'string') {
+      errors.push(`${context}.code debe ser texto.`);
+      return;
+    }
+    const parsed = parseScript(raw.code);
+    if (!parsed.ok) {
+      for (const error of parsed.errors) errors.push(`${context}.code: ${error}`);
+    }
+  });
+
+  // Eventos por mapa (Fase 6)
+  const animationKeys = new Set<string>();
+  if (Array.isArray(value.animations)) {
+    for (const rawAnimation of value.animations) {
+      if (isRecord(rawAnimation) && isNonEmptyString(rawAnimation.key)) animationKeys.add(rawAnimation.key);
+    }
+  }
+  if (Array.isArray(value.maps)) {
+    value.maps.forEach((rawMap, mapIndex) => {
+      if (!isRecord(rawMap) || rawMap.events === undefined) return;
+      const mapId = typeof rawMap.id === 'string' ? rawMap.id : '';
+      const info = mapInfos.get(mapId);
+      const mapContext = `maps[${mapIndex}].events`;
+      if (!Array.isArray(rawMap.events) || rawMap.events.length > 64) {
+        errors.push(`${mapContext} debe ser una lista de hasta 64 eventos.`);
+        return;
+      }
+      const eventIds = new Set<string>();
+      const checkTile = (tileX: unknown, tileY: unknown, label: string): boolean => {
+        if (!isNonNegativeInt(tileX) || !isNonNegativeInt(tileY)) {
+          errors.push(`${label}: coordenadas de tile invalidas.`);
+          return false;
+        }
+        if (info && (tileX >= info.width || tileY >= info.height)) {
+          errors.push(`${label}: fuera de los limites del mapa.`);
+          return false;
+        }
+        return true;
+      };
+      rawMap.events.forEach((rawEvent, eventIndex) => {
+        const context = `${mapContext}[${eventIndex}]`;
+        if (!isRecord(rawEvent)) {
+          errors.push(`${context} debe ser un objeto.`);
+          return;
+        }
+        if (!isRpgId(rawEvent.id)) {
+          errors.push(`${context}.id no valido.`);
+        } else if (eventIds.has(rawEvent.id)) {
+          errors.push(`${context}.id duplicado: "${rawEvent.id}".`);
+        } else {
+          eventIds.add(rawEvent.id);
+        }
+        checkRpgName(rawEvent.name, `${context}.name`, errors);
+        if (typeof rawEvent.once !== 'boolean') errors.push(`${context}.once debe ser booleano.`);
+        if (!isRecord(rawEvent.trigger) || typeof rawEvent.trigger.kind !== 'string') {
+          errors.push(`${context}.trigger debe ser un objeto con kind.`);
+        } else {
+          const trigger = rawEvent.trigger;
+          if (trigger.kind === 'map-start') {
+            // Sin coordenadas.
+          } else if (trigger.kind === 'interact' || trigger.kind === 'enter-tile') {
+            checkTile(trigger.tileX, trigger.tileY, `${context}.trigger`);
+          } else {
+            errors.push(`${context}.trigger.kind debe ser interact, enter-tile o map-start.`);
+          }
+        }
+        if (!Array.isArray(rawEvent.conditions) || rawEvent.conditions.length > 8) {
+          errors.push(`${context}.conditions debe ser una lista de hasta 8 condiciones.`);
+        } else {
+          rawEvent.conditions.forEach((condition, conditionIndex) => {
+            const condContext = `${context}.conditions[${conditionIndex}]`;
+            if (!isRecord(condition) || typeof condition.kind !== 'string') {
+              errors.push(`${condContext} debe ser un objeto con kind.`);
+              return;
+            }
+            if (condition.kind === 'quest-completed') {
+              if (!isRpgId(condition.questId) || !questIds.has(condition.questId)) {
+                errors.push(`${condContext}.questId: misión inexistente.`);
+              }
+            } else if (condition.kind === 'has-item') {
+              if (!isRpgId(condition.itemId) || !itemIds.has(condition.itemId)) {
+                errors.push(`${condContext}.itemId: objeto inexistente.`);
+              }
+              if (!isBoundedInt(condition.quantity, 1, 99)) {
+                errors.push(`${condContext}.quantity debe estar entre 1 y 99.`);
+              }
+            } else if (condition.kind === 'variable-equals') {
+              if (typeof condition.name !== 'string' || !EVENT_VARIABLE_PATTERN.test(condition.name)) {
+                errors.push(`${condContext}.name no es una variable valida.`);
+              }
+              if (!isBoundedInt(condition.value, -EVENT_VARIABLE_MAX, EVENT_VARIABLE_MAX)) {
+                errors.push(`${condContext}.value esta fuera de rango.`);
+              }
+            } else {
+              errors.push(`${condContext}.kind debe ser quest-completed, has-item o variable-equals.`);
+            }
+          });
+        }
+        if (!Array.isArray(rawEvent.actions) || rawEvent.actions.length < 1 || rawEvent.actions.length > 32) {
+          errors.push(`${context}.actions debe contener entre 1 y 32 acciones.`);
+          return;
+        }
+        rawEvent.actions.forEach((action, actionIndex) => {
+          const actContext = `${context}.actions[${actionIndex}]`;
+          if (!isRecord(action) || typeof action.kind !== 'string') {
+            errors.push(`${actContext} debe ser un objeto con kind.`);
+            return;
+          }
+          switch (action.kind) {
+            case 'dialogue': {
+              if (action.speaker !== undefined && (!isNonEmptyString(action.speaker) || action.speaker.trim().length > RPG_NAME_MAX)) {
+                errors.push(`${actContext}.speaker debe tener entre 1 y ${RPG_NAME_MAX} caracteres.`);
+              }
+              if (!isNonEmptyString(action.text) || action.text.trim().length > RPG_DESCRIPTION_MAX) {
+                errors.push(`${actContext}.text debe tener entre 1 y ${RPG_DESCRIPTION_MAX} caracteres.`);
+              }
+              break;
+            }
+            case 'give-item': {
+              if (!isRpgId(action.itemId) || !itemIds.has(action.itemId)) errors.push(`${actContext}.itemId: objeto inexistente.`);
+              if (!isBoundedInt(action.quantity, 1, 99)) errors.push(`${actContext}.quantity debe estar entre 1 y 99.`);
+              break;
+            }
+            case 'give-money': {
+              if (!isBoundedInt(action.amount, 1, RPG_MAX_MONEY)) {
+                errors.push(`${actContext}.amount debe estar entre 1 y ${RPG_MAX_MONEY}.`);
+              }
+              break;
+            }
+            case 'set-variable': {
+              if (typeof action.name !== 'string' || !EVENT_VARIABLE_PATTERN.test(action.name)) {
+                errors.push(`${actContext}.name no es una variable valida.`);
+              }
+              if (action.mode !== 'set' && action.mode !== 'add') {
+                errors.push(`${actContext}.mode debe ser set o add.`);
+              }
+              if (!isBoundedInt(action.value, -EVENT_VARIABLE_MAX, EVENT_VARIABLE_MAX)) {
+                errors.push(`${actContext}.value esta fuera de rango.`);
+              }
+              break;
+            }
+            case 'start-battle': {
+              if (!isRpgId(action.battleId) || !battleIds.has(action.battleId)) {
+                errors.push(`${actContext}.battleId: combate inexistente.`);
+              }
+              break;
+            }
+            case 'play-sound': {
+              const soundCategory = requireDeclared(action.resourceId, `${actContext}.resourceId`);
+              if (soundCategory !== null && soundCategory !== 'audio') {
+                errors.push(`${actContext}.resourceId debe referenciar un recurso de audio.`);
+              }
+              break;
+            }
+            case 'play-animation': {
+              if (typeof action.animationKey !== 'string' || !animationKeys.has(action.animationKey)) {
+                errors.push(`${actContext}.animationKey: animación inexistente.`);
+              }
+              checkTile(action.tileX, action.tileY, actContext);
+              break;
+            }
+            case 'teleport': {
+              if (!isNonEmptyString(action.mapId) || !mapIds.has(action.mapId)) {
+                errors.push(`${actContext}.mapId: mapa inexistente.`);
+              } else {
+                const target = mapInfos.get(action.mapId);
+                if (!isNonNegativeInt(action.tileX) || !isNonNegativeInt(action.tileY)) {
+                  errors.push(`${actContext}: coordenadas de tile invalidas.`);
+                } else if (target && (action.tileX >= target.width || action.tileY >= target.height)) {
+                  errors.push(`${actContext}: fuera de los limites del mapa de destino.`);
+                }
+              }
+              if (action.direction !== undefined && !isDirection(action.direction)) {
+                errors.push(`${actContext}.direction no es una direccion valida.`);
+              }
+              break;
+            }
+            case 'run-script': {
+              if (!isRpgId(action.scriptId) || !scriptIds.has(action.scriptId)) {
+                errors.push(`${actContext}.scriptId: script inexistente.`);
+              }
+              break;
+            }
+            default:
+              errors.push(`${actContext}.kind no es una acción de evento válida.`);
+          }
+        });
       });
     });
   }
@@ -1095,6 +1418,7 @@ function validateMap(
  * Migra formatos anteriores del proyecto:
  * - v1 -> v2: anade connections vacias a los mapas.
  * - v2 -> v3: anade colecciones RPG vacias y economia por defecto.
+ * - v3 -> v4: anade habilidades, combates y scripts vacios (Fase 6).
  */
 export function migrateProject(value: unknown): unknown {
   if (!isRecord(value)) return value;
@@ -1112,7 +1436,7 @@ export function migrateProject(value: unknown): unknown {
   if (migrated.formatVersion === 2) {
     migrated = {
       ...migrated,
-      formatVersion: PROJECT_FORMAT_VERSION,
+      formatVersion: 3,
       creatureTypes: Array.isArray(migrated.creatureTypes) ? migrated.creatureTypes : [],
       moves: Array.isArray(migrated.moves) ? migrated.moves : [],
       creatures: Array.isArray(migrated.creatures) ? migrated.creatures : [],
@@ -1136,6 +1460,15 @@ export function migrateProject(value: unknown): unknown {
             };
           })
         : migrated.maps,
+    };
+  }
+  if (migrated.formatVersion === 3) {
+    migrated = {
+      ...migrated,
+      formatVersion: PROJECT_FORMAT_VERSION,
+      abilities: Array.isArray(migrated.abilities) ? migrated.abilities : [],
+      battles: Array.isArray(migrated.battles) ? migrated.battles : [],
+      scripts: Array.isArray(migrated.scripts) ? migrated.scripts : [],
     };
   }
   return migrated;

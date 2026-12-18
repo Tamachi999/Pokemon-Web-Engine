@@ -3613,3 +3613,180 @@ details.ed-panel:not([open]) > summary.ed-panel-title::after {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Combate (Fase 6, D-030) */
+.rpg-battle-card {
+  width: min(600px, 100%);
+}
+
+.rpg-battle-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rpg-battle-section-title {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.rpg-battle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.rpg-battle-unit {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #0c141f;
+}
+
+.rpg-battle-unit.is-active {
+  border-color: #3b6ea8;
+}
+
+.rpg-battle-unit.is-fainted {
+  opacity: 0.55;
+}
+
+.rpg-hp-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: #1b2635;
+  overflow: hidden;
+}
+
+.rpg-hp-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4fbf76, #78e09a);
+  transition: width 0.18s ease;
+}
+
+.rpg-hp-fill.is-low {
+  background: linear-gradient(90deg, #d85555, #ff8a7a);
+}
+
+.rpg-hp-text {
+  margin: 0;
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+
+.rpg-chip.is-status {
+  border-color: #a3622e;
+  color: #ffd0a3;
+  background: rgba(163, 98, 46, 0.18);
+}
+
+.rpg-battle-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.rpg-battle-moves .btn {
+  flex: 1 1 118px;
+  min-height: 36px;
+}
+
+.rpg-battle-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rpg-battle-select {
+  flex: 1 1 150px;
+  min-height: 34px;
+}
+
+.rpg-battle-plan {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #9ec5ff;
+}
+
+.rpg-battle-actions {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.rpg-battle-log {
+  max-height: 130px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #091019;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.rpg-battle-log-line {
+  margin: 0 0 3px;
+}
+
+.rpg-battle-log-line:last-child {
+  margin-bottom: 0;
+}
+
+/* Editor de eventos y combates (Fase 6, D-030) */
+.ev-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ev-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ev-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #0c141f;
+}
+
+.ev-row > .lib-field {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.ev-action-row {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.ev-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ev-script-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}

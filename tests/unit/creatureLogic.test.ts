@@ -55,7 +55,7 @@ describe('criaturas: estadisticas, niveles y experiencia', () => {
     expect(created?.experience).toBe(0);
 
     const higher = createCreatureInstance(project, 'brote', 10, 'c-2');
-    expect(higher?.moves.map((m) => m.moveId)).toEqual(['latigo-verde', 'hoja-afilada']);
+    expect(higher?.moves.map((m) => m.moveId)).toEqual(['latigo-verde', 'hoja-afilada', 'polvo-sonifero']);
     expect(createCreatureInstance(project, 'inexistente', 5, 'c-3')).toBeNull();
     expect(createCreatureInstance(project, 'brote', 5, 'c-4')).not.toBeNull();
   });

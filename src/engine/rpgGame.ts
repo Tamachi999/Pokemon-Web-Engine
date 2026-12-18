@@ -6,6 +6,7 @@ import type { Direction } from '../shared/grid';
 import type { GameSave, GameSnapshot } from '../storage/saveCodec';
 import type { RpgState } from '../rpg/gameState';
 import type { UseItemResult } from '../rpg/inventory';
+import type { PlayerBattleCommand } from '../combat/battleFlow';
 import type { StudioBus } from './events';
 import { builtinResourceResolver, type ResourceResolver } from './resourceSource';
 import { RPG_SCENE_KEY, RpgScene } from './scenes/RpgScene';
@@ -25,6 +26,13 @@ export interface RpgGameOptions {
   readonly startMapId?: string;
 }
 
+export interface BattleTurnResponse {
+  readonly ok: boolean;
+  readonly error?: string;
+  readonly messages?: readonly string[];
+  readonly ended?: boolean;
+}
+
 export interface RpgGameHandle {
   getSnapshot(): GameSnapshot | null;
   getRpgState(): RpgState | null;
@@ -35,10 +43,10 @@ export interface RpgGameHandle {
   dismissDialogue(): void;
   /** Desactiva el control del personaje mientras la UI esta en otra seccion (biblioteca). */
   setInputEnabled(enabled: boolean): void;
-  /** Lanza un objeto de captura contra el encuentro salvaje actual. */
-  throwCapture(itemId: string): void;
-  /** Huye del encuentro salvaje actual. */
-  fleeEncounter(): void;
+  /** Ejecuta un turno de combate con las ordenes del jugador. */
+  submitBattleTurn(commands: readonly PlayerBattleCommand[]): BattleTurnResponse;
+  /** Cierra la superposicion de un combate ya terminado. */
+  closeBattle(): boolean;
   /** Usa un objeto de la mochila sobre la criatura activa. */
   useItem(itemId: string): UseItemResult | null;
   /** Cambia la criatura activa del equipo. */
@@ -101,8 +109,9 @@ export function createRpgGame(options: RpgGameOptions): RpgGameHandle {
     triggerInteract: () => getScene()?.triggerInteract(),
     dismissDialogue: () => getScene()?.dismissDialogue(),
     setInputEnabled: (enabled: boolean) => getScene()?.setInputEnabled(enabled),
-    throwCapture: (itemId: string) => getScene()?.throwCapture(itemId),
-    fleeEncounter: () => getScene()?.fleeEncounter(),
+    submitBattleTurn: (commands: readonly PlayerBattleCommand[]) =>
+      getScene()?.submitBattleTurn(commands) ?? { ok: false, error: 'El juego no está listo.' },
+    closeBattle: () => getScene()?.closeBattle() ?? false,
     useItem: (itemId: string) => getScene()?.useItem(itemId) ?? null,
     setActivePartyMember: (index: number) => getScene()?.setActivePartyMember(index) ?? false,
     createBreedingEgg: (indexA: number, indexB: number) =>

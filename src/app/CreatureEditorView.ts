@@ -132,6 +132,7 @@ export class CreatureEditorView {
   private growthSelect!: HTMLSelectElement;
   private raritySelect!: HTMLSelectElement;
   private habitatInput!: HTMLInputElement;
+  private abilitySelect!: HTMLSelectElement;
   private spriteSelect!: HTMLSelectElement;
   private crySelect!: HTMLSelectElement;
   private learnsetEl!: HTMLDivElement;
@@ -355,6 +356,21 @@ export class CreatureEditorView {
     });
     this.habitatInput.addEventListener('input', () => this.updateForm({ habitat: this.habitatInput.value }));
 
+    this.abilitySelect = el('select', { class: 'lib-input' });
+    this.abilitySelect.addEventListener('change', () => {
+      if (!this.form) return;
+      const value = this.abilitySelect.value;
+      if (value.length === 0) {
+        const { abilityId: _removed, ...rest } = this.form;
+        this.form = rest;
+        this.dirty = true;
+        this.renderPreview();
+        this.emitState();
+      } else {
+        this.updateForm({ abilityId: value });
+      }
+    });
+
     this.spriteSelect = el('select', { class: 'lib-input' });
     this.spriteSelect.addEventListener('change', () => {
       const value = this.spriteSelect.value;
@@ -444,6 +460,7 @@ export class CreatureEditorView {
           field('Rareza', this.raritySelect),
         ),
         field('Hábitat', this.habitatInput),
+        field('Habilidad (opcional)', this.abilitySelect),
         el(
           'div',
           { class: 'cr-section' },
@@ -543,6 +560,7 @@ export class CreatureEditorView {
     this.growthSelect.value = form.growthCurve;
     this.raritySelect.value = form.rarity;
     if (document.activeElement !== this.habitatInput) this.habitatInput.value = form.habitat;
+    this.abilitySelect.value = form.abilityId ?? '';
     if (document.activeElement !== this.eggGroupsInput) this.eggGroupsInput.value = form.breeding.eggGroups.join(', ');
     if (document.activeElement !== this.cyclesInput) this.cyclesInput.value = String(form.breeding.cycles);
     this.saveBtn.textContent = this.editingId === null ? 'Añadir al borrador' : 'Guardar criatura';
@@ -704,6 +722,17 @@ export class CreatureEditorView {
       );
     }
     this.crySelect.value = form.cryResourceId ?? '';
+    const abilities = this.project?.abilities ?? [];
+    this.abilitySelect.replaceChildren(
+      el('option', { text: '— Sin habilidad —', attrs: { value: '' } }),
+      ...abilities.map((ability) => el('option', { text: `${ability.name} (${ability.id})`, attrs: { value: ability.id } })),
+    );
+    if (form.abilityId && !abilities.some((ability) => ability.id === form.abilityId)) {
+      this.abilitySelect.append(
+        el('option', { text: `— ${form.abilityId} (no disponible) —`, attrs: { value: form.abilityId } }),
+      );
+    }
+    this.abilitySelect.value = form.abilityId ?? '';
   }
 
   private renderPreview(): void {

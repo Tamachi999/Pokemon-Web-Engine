@@ -2,7 +2,7 @@
 // La UI nunca importa Phaser: solo escucha estos eventos.
 
 import type { Emitter } from '../shared/emitter';
-import type { WildEncounter } from '../rpg/creatureLogic';
+import type { BattleState } from '../combat/battle';
 import type { RpgState } from '../rpg/gameState';
 
 export type StudioEvents = {
@@ -17,10 +17,10 @@ export type StudioEvents = {
   'hud:dismiss': { dismissed: true };
   /** El mapa y el jugador ya estan creados en la escena. */
   'game:ready': { mapName: string };
-  /** Estado RPG completo (equipo, caja, mochila, misiones, huevos) tras cada cambio. */
+  /** Estado RPG completo (equipo, caja, mochila, misiones, huevos, variables) tras cada cambio. */
   'rpg:state': { state: RpgState };
-  /** Encuentro salvaje activo (null cuando termina por captura o huida). */
-  'rpg:encounter': { encounter: WildEncounter | null };
+  /** Combate activo (Fase 6); null cuando se cierra el combate. */
+  'rpg:battle': { battle: BattleState | null };
   /** Un NPC con tienda pide abrir la tienda indicada. */
   'rpg:shop': { shopId: string; npcName: string };
 };

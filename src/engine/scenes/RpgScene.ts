@@ -30,7 +30,6 @@ import {
 import {
   advanceBreeding,
   applyBagUse,
-  attemptCapture,
   breedPartyMembers,
   buyShopItem,
   createInitialRpgState,
@@ -42,6 +41,19 @@ import {
   type RpgState,
 } from '../../rpg/gameState';
 import type { UseItemResult } from '../../rpg/inventory';
+import type { BattleState } from '../../combat/battle';
+import {
+  performBattleTurn,
+  startTrainerBattle,
+  startWildBattle,
+  type PlayerBattleCommand,
+} from '../../combat/battleFlow';
+import {
+  executeTriggeredEvents,
+  type EventExecutionOutcome,
+  type EventTeleport,
+  type EventTriggerRequest,
+} from '../../events/eventEngine';
 
 export const RPG_SCENE_KEY = 'rpg-world';
 
@@ -76,6 +88,13 @@ export interface EggResult {
   readonly error?: string;
 }
 
+export interface SceneBattleTurnResult {
+  readonly ok: boolean;
+  readonly error?: string;
+  readonly messages?: readonly string[];
+  readonly ended?: boolean;
+}
+
 export class RpgScene extends Phaser.Scene {
   private readonly project: Project;
   private readonly bus: StudioBus;
@@ -103,9 +122,11 @@ export class RpgScene extends Phaser.Scene {
   private ready = false;
   private inputEnabled = true;
   private rpgState: RpgState = emptyRpgState();
-  private pendingEncounter: WildEncounter | null = null;
+  private activeBattle: BattleState | null = null;
   private modalOpen = false;
   private lastEncounterTileKey: string | null = null;
+  private lastTileKey: string | null = null;
+  private eventDepth = 0;
   private breedingPixels = 0;
 
   constructor(data: RpgSceneData) {
@@ -176,6 +197,8 @@ export class RpgScene extends Phaser.Scene {
         null,
         `No se pudieron encontrar estos recursos: ${this.missingResources.join(', ')}. Revisa la biblioteca.`,
       );
+    } else {
+      this.runMapEvents({ kind: 'map-start' }, mapDef);
     }
   }
 
@@ -187,8 +210,8 @@ export class RpgScene extends Phaser.Scene {
     const body = this.player.body;
 
     // La biblioteca u otra seccion tiene el foco, hay un modal abierto o un
-    // encuentro pendiente: el personaje no se mueve ni interactua.
-    if (!this.inputEnabled || this.modalOpen || this.pendingEncounter) {
+    // combate activo: el personaje no se mueve ni interactua.
+    if (!this.inputEnabled || this.modalOpen || this.activeBattle) {
       body.setVelocity(0, 0);
       this.stopWalking();
       return;
@@ -222,6 +245,7 @@ export class RpgScene extends Phaser.Scene {
       }
       if (this.tryTravel(direction)) return;
       this.advanceBreedingBy(direction, delta);
+      if (this.checkTileEvents()) return;
     } else {
       body.setVelocity(0, 0);
       this.stopWalking();
@@ -269,51 +293,42 @@ export class RpgScene extends Phaser.Scene {
     this.player.anims.stop();
     this.player.setFrame(this.idleFrameFor(this.facing));
     for (const npc of this.npcs) npc.lineIndex = 0;
-    this.pendingEncounter = null;
+    this.activeBattle = null;
     this.modalOpen = false;
     this.lastEncounterTileKey = null;
+    this.lastTileKey = null;
     this.breedingPixels = 0;
     this.rpgState = createInitialRpgState(this.project);
-    this.bus.emit('rpg:encounter', { encounter: null });
+    this.bus.emit('rpg:battle', { battle: null });
     for (const message of this.enterMap(this.mapDef.id)) {
       this.bus.emit('hud:message', { speaker: null, text: message, blocking: false });
     }
+    this.runMapEvents({ kind: 'map-start' }, this.mapDef);
   }
 
   // -------------------------------------------------------------------------
   // Acciones RPG (las llama la UI a traves de RpgGameHandle)
   // -------------------------------------------------------------------------
 
-  /** Lanza un objeto de captura contra el encuentro salvaje actual. */
-  throwCapture(itemId: string): void {
-    const encounter = this.pendingEncounter;
-    if (!encounter) return;
-    const outcome = attemptCapture(this.project, this.rpgState, encounter, itemId, Math.random());
-    if (!outcome.ok) {
-      this.bus.emit('hud:message', {
-        speaker: null,
-        text: outcome.error ?? 'No se pudo lanzar el objeto.',
-        blocking: false,
-      });
-      return;
-    }
-    this.rpgState = outcome.state;
+  /** Ejecuta un turno de combate con las ordenes del jugador. */
+  submitBattleTurn(commands: readonly PlayerBattleCommand[]): SceneBattleTurnResult {
+    if (!this.activeBattle) return { ok: false, error: 'No hay ningún combate activo.' };
+    const outcome = performBattleTurn(this.project, this.rpgState, this.activeBattle, commands, Math.random);
+    if (!outcome.ok) return { ok: false, error: outcome.error ?? 'No se pudo resolver el turno.' };
+    this.rpgState = outcome.rpg;
+    this.activeBattle = outcome.battle;
     this.emitRpgState();
-    const text = outcome.messages.join(' ');
-    if (outcome.captured) {
-      this.pendingEncounter = null;
-      this.bus.emit('rpg:encounter', { encounter: null });
-      this.openBlockingDialogue(null, text);
-    } else {
-      this.bus.emit('hud:message', { speaker: null, text, blocking: false });
-    }
+    this.bus.emit('rpg:battle', { battle: this.activeBattle });
+    return { ok: true, messages: outcome.messages, ended: outcome.ended };
   }
 
-  fleeEncounter(): void {
-    if (!this.pendingEncounter) return;
-    this.pendingEncounter = null;
-    this.bus.emit('rpg:encounter', { encounter: null });
-    this.bus.emit('hud:message', { speaker: null, text: 'Escapaste del encuentro.', blocking: false });
+  /** Cierra la superposicion de un combate ya terminado y devuelve el control. */
+  closeBattle(): boolean {
+    if (!this.activeBattle || !this.activeBattle.finished) return false;
+    this.activeBattle = null;
+    this.virtualDirection = null;
+    this.bus.emit('rpg:battle', { battle: null });
+    return true;
   }
 
   /** Usa un objeto de la mochila sobre la criatura activa. */
@@ -376,11 +391,159 @@ export class RpgScene extends Phaser.Scene {
 
   private startEncounter(encounter: WildEncounter): void {
     if (!this.player) return;
-    this.pendingEncounter = encounter;
+    const started = startWildBattle(this.project, this.rpgState, encounter);
+    if (!started.ok || !started.battle) {
+      this.bus.emit('hud:message', {
+        speaker: null,
+        text: started.error ?? 'No se pudo iniciar el encuentro.',
+        blocking: false,
+      });
+      return;
+    }
+    this.activeBattle = started.battle;
     this.virtualDirection = null;
     this.player.body.setVelocity(0, 0);
     this.stopWalking();
-    this.bus.emit('rpg:encounter', { encounter });
+    this.bus.emit('rpg:battle', { battle: started.battle });
+  }
+
+  /** Dispara los eventos de tipo enter-tile al pisar una casilla nueva. */
+  private checkTileEvents(): boolean {
+    if (!this.player || !this.mapDef) return false;
+    const tile = pixelToTile(this.player.x, this.player.y, this.tileSize);
+    const key = `${this.mapDef.id}:${tile.x},${tile.y}`;
+    if (key === this.lastTileKey) return false;
+    this.lastTileKey = key;
+    return this.runMapEvents({ kind: 'enter-tile', tileX: tile.x, tileY: tile.y }, this.mapDef);
+  }
+
+  /**
+   * Ejecuta los eventos que coinciden con el disparador indicado. Devuelve
+   * true si al menos un evento se ejecuto (para que interactuar no hable
+   * tambien con el NPC/cartel de la misma casilla).
+   */
+  private runMapEvents(request: EventTriggerRequest, mapDef: ProjectMap | null): boolean {
+    if (!mapDef || this.eventDepth >= 8) return false;
+    this.eventDepth += 1;
+    try {
+      const outcome = executeTriggeredEvents(this.project, mapDef, this.rpgState, request);
+      if (!outcome.executed) {
+        if (outcome.state !== this.rpgState) {
+          this.rpgState = outcome.state;
+          this.emitRpgState();
+        }
+        return false;
+      }
+      if (outcome.state !== this.rpgState) {
+        this.rpgState = outcome.state;
+        this.emitRpgState();
+      }
+      this.applyEventOutcome(outcome);
+      return true;
+    } finally {
+      this.eventDepth -= 1;
+    }
+  }
+
+  private applyEventOutcome(outcome: EventExecutionOutcome): void {
+    for (const resourceId of outcome.soundResourceIds) this.playSfx(resourceId);
+    for (const animation of outcome.animations) {
+      this.playTileAnimation(animation.animationKey, animation.tileX, animation.tileY);
+    }
+    const dialogueText = outcome.dialogues
+      .map((dialogue) => (dialogue.speaker ? `${dialogue.speaker}: ${dialogue.text}` : dialogue.text))
+      .join('\n');
+    const noticeText = outcome.messages.join(' ');
+    const errorText = outcome.errors.join(' ');
+    if (errorText.length > 0) {
+      this.bus.emit('hud:message', { speaker: null, text: errorText, blocking: false });
+    }
+    if (outcome.teleport) {
+      const teleport = outcome.teleport;
+      this.teleportPlayer(teleport);
+      const afterText = [dialogueText, noticeText].filter((part) => part.length > 0).join('\n');
+      if (afterText.length > 0) this.openBlockingDialogue(null, afterText);
+      return;
+    }
+    if (outcome.battleId) {
+      const beforeText = [dialogueText, noticeText].filter((part) => part.length > 0).join(' ');
+      if (beforeText.length > 0) {
+        this.bus.emit('hud:message', { speaker: null, text: beforeText, blocking: false });
+      }
+      const battleDef = this.project.battles.find((battle) => battle.id === outcome.battleId);
+      if (!battleDef) {
+        this.openBlockingDialogue(null, `El combate «${outcome.battleId}» no existe en el proyecto.`);
+        return;
+      }
+      const started = startTrainerBattle(this.project, this.rpgState, battleDef);
+      if (!started.ok || !started.battle) {
+        this.openBlockingDialogue(null, started.error ?? 'No se pudo iniciar el combate.');
+        return;
+      }
+      if (!this.player) return;
+      this.activeBattle = started.battle;
+      this.virtualDirection = null;
+      this.player.body.setVelocity(0, 0);
+      this.stopWalking();
+      this.bus.emit('rpg:battle', { battle: started.battle });
+      return;
+    }
+    if (dialogueText.length > 0) {
+      const firstSpeaker = outcome.dialogues[0]?.speaker ?? null;
+      const text = noticeText.length > 0 ? `${dialogueText}\n${noticeText}` : dialogueText;
+      this.openBlockingDialogue(firstSpeaker, text);
+      return;
+    }
+    if (noticeText.length > 0) {
+      this.bus.emit('hud:message', { speaker: null, text: noticeText, blocking: false });
+    }
+  }
+
+  private teleportPlayer(teleport: EventTeleport): void {
+    if (!this.player) return;
+    const target = findMap(this.project, teleport.mapId);
+    if (!target) return;
+    const mapChanged = this.mapDef?.id !== target.id;
+    if (mapChanged) {
+      this.loadMap(target);
+      this.cameras.main.setBounds(0, 0, target.width * this.tileSize, target.height * this.tileSize);
+      if (this.inputEnabled) this.syncMusic();
+    }
+    const position = tileToPixelCenter(teleport.tileX, teleport.tileY, this.tileSize);
+    this.player.setPosition(position.x, position.y);
+    this.player.body.reset(position.x, position.y);
+    this.player.body.setVelocity(0, 0);
+    if (teleport.direction) this.facing = teleport.direction;
+    this.player.anims.stop();
+    this.player.setFrame(this.idleFrameFor(this.facing));
+    this.cameras.main.centerOn(position.x, position.y);
+    this.lastTileKey = `${target.id}:${teleport.tileX},${teleport.tileY}`;
+    this.lastEncounterTileKey = null;
+    if (mapChanged) {
+      const questMessages = this.enterMap(target.id);
+      const arrival = `Has llegado a ${target.name}.`;
+      this.bus.emit('hud:message', {
+        speaker: null,
+        text: questMessages.length > 0 ? `${arrival} ${questMessages.join(' ')}` : arrival,
+        blocking: false,
+      });
+      this.runMapEvents({ kind: 'map-start' }, target);
+    }
+  }
+
+  private playTileAnimation(animationKey: string, tileX: number, tileY: number): void {
+    const animation = this.project.animations.find((entry) => entry.key === animationKey);
+    if (!animation || !this.textures.exists(animation.resourceId)) return;
+    if (!this.anims.exists(animationKey)) return;
+    const position = tileToPixelCenter(tileX, tileY, this.tileSize);
+    const sprite = this.add.sprite(position.x, position.y, animation.resourceId);
+    sprite.setDepth(3);
+    sprite.play(animationKey);
+    const frameRate = animation.frameRate > 0 ? animation.frameRate : 8;
+    const duration = Math.max(200, Math.ceil((animation.frames.length / frameRate) * 1000)) + 100;
+    this.time.delayedCall(duration, () => {
+      if (sprite.active) sprite.destroy();
+    });
   }
 
   /** True si al cambiar de casilla en zona de encuentro sale una criatura salvaje. */
@@ -491,6 +654,7 @@ export class RpgScene extends Phaser.Scene {
 
     this.mapDef = mapDef;
     this.lastEncounterTileKey = null;
+    this.lastTileKey = null;
     this.tileSize = tilesetDef.tileWidth;
     this.tilemapLayers = this.createTilemapLayers(mapDef, tilesetDef);
     if (this.player) {
@@ -560,6 +724,7 @@ export class RpgScene extends Phaser.Scene {
     this.cameras.main.setBounds(0, 0, target.width * this.tileSize, target.height * this.tileSize);
     this.cameras.main.centerOn(position.x, position.y);
     this.lastEncounterTileKey = null;
+    this.lastTileKey = `${target.id}:${connection.targetTileX},${connection.targetTileY}`;
     if (this.inputEnabled) this.syncMusic();
     const questMessages = this.enterMap(target.id);
     const arrival = `Has llegado a ${target.name}.`;
@@ -568,6 +733,7 @@ export class RpgScene extends Phaser.Scene {
       text: questMessages.length > 0 ? `${arrival} ${questMessages.join(' ')}` : arrival,
       blocking: false,
     });
+    this.runMapEvents({ kind: 'map-start' }, target);
   }
 
   private resolveStartState(mapDef: ProjectMap): { x: number; y: number; direction: Direction } {
@@ -692,6 +858,8 @@ export class RpgScene extends Phaser.Scene {
 
     const playerTile = pixelToTile(this.player.x, this.player.y, this.tileSize);
     const target = facingTile(playerTile.x, playerTile.y, this.facing);
+
+    if (this.runMapEvents({ kind: 'interact', tileX: target.x, tileY: target.y }, this.mapDef)) return;
 
     const npc = this.npcs.find((instance) => instance.def.tileX === target.x && instance.def.tileY === target.y);
     if (npc) {

@@ -198,7 +198,7 @@ describe('validador de proyectos', () => {
 describe('datos RPG del proyecto (formato v3)', () => {
   it('el proyecto de ejemplo incluye tipos, movimientos, criaturas, objetos, tienda, mision y encuentros validos', () => {
     const project = createSampleProject();
-    expect(project.formatVersion).toBe(3);
+    expect(project.formatVersion).toBe(4);
     expect(project.creatureTypes.length).toBeGreaterThanOrEqual(4);
     expect(project.moves.length).toBeGreaterThanOrEqual(4);
     expect(project.creatures.map((creature) => creature.id)).toContain('brote');
@@ -213,14 +213,15 @@ describe('datos RPG del proyecto (formato v3)', () => {
   it('migra proyectos v2 anadiendo colecciones RPG vacias y economia por defecto', () => {
     const v2 = clone(createSampleProject()) as unknown as Record<string, unknown>;
     v2.formatVersion = 2;
-    for (const key of ['creatureTypes', 'moves', 'creatures', 'items', 'shops', 'quests', 'economy']) {
+    for (const key of ['creatureTypes', 'moves', 'creatures', 'items', 'shops', 'quests', 'economy', 'abilities', 'battles', 'scripts']) {
       delete v2[key];
     }
     delete ((v2.maps as Record<string, unknown>[])[0]!).encounters;
+    delete ((v2.maps as Record<string, unknown>[])[0]!).events;
     const result = parseProject(v2);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.project.formatVersion).toBe(3);
+    expect(result.project.formatVersion).toBe(4);
     expect(result.project.creatures).toEqual([]);
     expect(result.project.items).toEqual([]);
     expect(result.project.economy).toEqual({ startingMoney: 0, currencyName: 'monedas' });
@@ -288,8 +289,9 @@ describe('datos RPG del proyecto (formato v3)', () => {
     if (!shopResult.ok) expect(shopResult.errors.join(' ')).toMatch(/shopId: tienda inexistente/);
     const v2WithShop = clone(createSampleProject()) as unknown as Record<string, unknown>;
     v2WithShop.formatVersion = 2;
-    for (const key of ['creatureTypes', 'moves', 'creatures', 'items', 'shops', 'quests', 'economy']) delete v2WithShop[key];
+    for (const key of ['creatureTypes', 'moves', 'creatures', 'items', 'shops', 'quests', 'economy', 'abilities', 'battles', 'scripts']) delete v2WithShop[key];
     delete ((v2WithShop.maps as Record<string, unknown>[])[0]!).encounters;
+    delete ((v2WithShop.maps as Record<string, unknown>[])[0]!).events;
     const migrated = parseProject(v2WithShop);
     expect(migrated.ok).toBe(true);
     if (migrated.ok) {

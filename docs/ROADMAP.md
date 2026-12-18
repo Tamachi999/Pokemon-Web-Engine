@@ -89,15 +89,17 @@ No marcar una tarea como completada sin pruebas o evidencia verificable.
 **Estado:** IMPLEMENTADO, VERIFICACIÓN MANUAL PENDIENTE (2026-12-17). Completados el modelo y editor de criaturas (D-027), el bucle RPG jugable con encuentros, captura, inventario, misiones, experiencia/evolución, crianza, economía/tiendas, guardado v2 y NPC con tienda (D-028), y la pestaña **Datos RPG** para editar tipos, movimientos, objetos, tiendas, misiones, economía y encuentros (D-029); evidencia: `npm run typecheck` sin errores, `npm test` 21 archivos / 266 pruebas en verde, `npm run build` correcto y servidor Vite (200). **Verificación manual pendiente** en el navegador/móvil (lista consolidada en `docs/TESTING.md`). El combate completo con ataques y debilitamiento queda para la Fase 6.
 
 ## Fase 6 — Combate y eventos
-- [ ] Motor de combate desacoplado de la UI.
-- [ ] Combate individual.
-- [ ] Combate doble/equipos.
-- [ ] Habilidades y estados.
-- [ ] IA básica.
-- [ ] Editor visual de eventos.
-- [ ] Scripts avanzados controlados.
+- [x] Motor de combate desacoplado de la UI (D-030): `src/combat/battle.ts` puro con RNG inyectable, `battleFlow.ts` sobre el estado RPG y `ai.ts` para la IA básica.
+- [x] Combate individual: turnos por velocidad, precisión, físico/especial, STAB, eficacia, críticos, PP/Forcejeo, cambio, objetos de curación, captura solo salvajes, huida, experiencia, dinero, misiones y derrota con recuperación.
+- [x] Combate doble/equipos: `BattleDef` individual/doble con 1–6 rivales por bando, selección de órdenes para ambos activos y reemplazo automático.
+- [x] Habilidades y estados: habilidades `type-boost`, `status-immunity` y `pinch-boost`; estados quemadura, veneno, parálisis y sueño (uno por combatiente); sección **Habilidades** en Datos RPG y selector en Criaturas.
+- [x] IA básica: elección por daño esperado con variedad aleatoria.
+- [x] Editor visual de eventos: pestaña **Eventos** (eventos por mapa con disparadores interactuar/pisar/inicio, condiciones, 9 acciones y opción «una vez»; combates; scripts), superposición de combate en Jugar.
+- [x] Scripts avanzados controlados: DSL con `if/else/endif`, condiciones, acciones y límites estrictos sin `eval`; guardado v3 con variables y eventos completados (migra v1/v2).
+- [x] Encuentros salvajes convertidos en combate real al pisar hierba.
 
-**Aceptación:** combate configurable y eventos ejecutables en una partida de prueba.
+**Aceptación:** combate configurable y eventos ejecutables en una partida de prueba.  
+**Estado:** IMPLEMENTADO, VERIFICACIÓN MANUAL PENDIENTE (2026-12-17). Proyecto en formato v4 con habilidades, combates, scripts y eventos por mapa; motor de combate y eventos puro en `src/combat/` y `src/events/`, integración en `RpgScene`, superposición de combate, pestaña **Eventos**, **Habilidades** en Datos RPG y guardado v3. Evidencia: `npm run typecheck` sin errores, `npm test` 24 archivos / 297 pruebas en verde, `npm run build` correcto y servidor Vite (200). **Verificación manual pendiente** en el navegador/móvil (lista en `docs/TESTING.md`).
 
 ## Fase 7 — Exportación
 - [ ] Formato de paquete de proyecto.

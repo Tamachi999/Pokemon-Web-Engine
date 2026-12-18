@@ -1,14 +1,15 @@
-// Vista de datos RPG (Fase 5, D-028): tipos, movimientos, objetos, tiendas,
-// misiones, economia y encuentros por mapa. Solo DOM; las operaciones puras
-// viven en src/editor/rpgOps.ts y todo cambio se valida antes de aplicarse.
-
 import type {
+  AbilityDef,
+  AbilityEffect,
+  BattleStatus,
   EconomyConfig,
   ItemCategory,
   ItemDef,
   ItemEffect,
   MapEncounter,
+  MoveCategory,
   MoveDef,
+  MoveStatusEffect,
   Project,
   QuestDef,
   QuestObjective,
@@ -36,6 +37,7 @@ import {
   saveShop,
   saveType,
 } from '../editor/rpgOps';
+import { deleteAbility, emptyAbility, saveAbility } from '../editor/eventOps';
 
 export interface RpgDataApplyResult {
   readonly ok: boolean;
@@ -56,12 +58,13 @@ export interface RpgDataEditorContext {
   readonly summary: string;
 }
 
-type Section = 'types' | 'moves' | 'items' | 'shops' | 'quests' | 'economy' | 'encounters';
+type Section = 'types' | 'abilities' | 'moves' | 'items' | 'shops' | 'quests' | 'economy' | 'encounters';
 type StatusTone = 'ok' | 'error' | null;
 type Child = Node | string | null | undefined | false;
 
 const SECTIONS: readonly { readonly id: Section; readonly label: string }[] = [
   { id: 'types', label: 'Tipos' },
+  { id: 'abilities', label: 'Habilidades' },
   { id: 'moves', label: 'Movimientos' },
   { id: 'items', label: 'Objetos' },
   { id: 'shops', label: 'Tiendas' },
@@ -75,6 +78,25 @@ const ITEM_CATEGORIES: readonly { readonly value: ItemCategory; readonly label: 
   { value: 'healing', label: 'Curación' },
   { value: 'evolution', label: 'Evolución' },
   { value: 'none', label: 'Sin efecto' },
+];
+
+const MOVE_CATEGORY_LABELS: readonly { readonly value: MoveCategory; readonly label: string }[] = [
+  { value: 'physical', label: 'Físico' },
+  { value: 'special', label: 'Especial' },
+  { value: 'status', label: 'Estado' },
+];
+
+const STATUS_LABELS: readonly { readonly value: BattleStatus; readonly label: string }[] = [
+  { value: 'burn', label: 'Quemadura' },
+  { value: 'poison', label: 'Veneno' },
+  { value: 'paralysis', label: 'Parálisis' },
+  { value: 'sleep', label: 'Sueño' },
+];
+
+const ABILITY_KINDS: readonly { readonly value: AbilityEffect['kind']; readonly label: string }[] = [
+  { value: 'type-boost', label: 'Potenciar un tipo de movimiento' },
+  { value: 'status-immunity', label: 'Inmunidad a un estado' },
+  { value: 'pinch-boost', label: 'Potenciar ataque con PS bajos' },
 ];
 
 const OBJECTIVE_KINDS: readonly { readonly value: QuestObjective['kind']; readonly label: string }[] = [
@@ -152,6 +174,8 @@ export class RpgDataEditorView {
 
   private typeDraft: TypeDef | null = null;
   private typeEditing: string | null = null;
+  private abilityDraft: AbilityDef | null = null;
+  private abilityEditing: string | null = null;
   private moveDraft: MoveDef | null = null;
   private moveEditing: string | null = null;
   private itemDraft: ItemDef | null = null;
@@ -213,7 +237,9 @@ export class RpgDataEditorView {
     const summary =
       this.section === 'types'
         ? `${project.creatureTypes.length} tipos`
-        : this.section === 'moves'
+        : this.section === 'abilities'
+          ? `${project.abilities.length} habilidades`
+          : this.section === 'moves'
           ? `${project.moves.length} movimientos`
           : this.section === 'items'
             ? `${project.items.length} objetos`
@@ -241,6 +267,11 @@ export class RpgDataEditorView {
     this.typeDraft = this.typeEditing
       ? structuredClone(project.creatureTypes[0]!)
       : emptyType(project);
+
+    this.abilityEditing = project.abilities[0]?.id ?? null;
+    this.abilityDraft = this.abilityEditing
+      ? structuredClone(project.abilities[0]!)
+      : emptyAbility(project);
 
     this.moveEditing = project.moves[0]?.id ?? null;
     this.moveDraft = this.moveEditing ? structuredClone(project.moves[0]!) : emptyMove(project);
@@ -290,6 +321,7 @@ export class RpgDataEditorView {
       }),
     );
     if (this.section === 'types') this.renderTypes(project);
+    else if (this.section === 'abilities') this.renderAbilities(project);
     else if (this.section === 'moves') this.renderMoves(project);
     else if (this.section === 'items') this.renderItems(project);
     else if (this.section === 'shops') this.renderShops(project);
@@ -470,6 +502,162 @@ export class RpgDataEditorView {
   // Movimientos
   // -------------------------------------------------------------------------
 
+  private renderAbilities(project: Project): void {
+    const draft = this.abilityDraft ?? (this.abilityDraft = project.abilities[0] ? structuredClone(project.abilities[0]) : emptyAbility(project));
+    const editing = this.abilityEditing;
+    const list = this.listPanel(
+      project.abilities.map((ability) => ({ id: ability.id, name: ability.name, meta: ability.effect.kind })),
+      editing,
+      (id) => {
+        const found = project.abilities.find((ability) => ability.id === id);
+        if (!found) return;
+        this.abilityEditing = id;
+        this.abilityDraft = structuredClone(found);
+        this.setStatus('', null);
+        this.render();
+      },
+      () => {
+        this.abilityEditing = null;
+        this.abilityDraft = emptyAbility(project);
+        this.setStatus('Nueva habilidad sin añadir: completa los datos y pulsa «Añadir habilidad».', null);
+        this.render();
+      },
+    );
+
+    const idInput = textInput(draft.id, { maxlength: '40', placeholder: 'id-habilidad' });
+    idInput.disabled = editing !== null;
+    idInput.addEventListener('input', () => {
+      if (this.abilityDraft) this.abilityDraft = { ...this.abilityDraft, id: idInput.value };
+    });
+    const nameInput = textInput(draft.name, { maxlength: '60' });
+    nameInput.addEventListener('input', () => {
+      if (this.abilityDraft) this.abilityDraft = { ...this.abilityDraft, name: nameInput.value };
+    });
+    const descInput = el('textarea', { class: 'lib-textarea', attrs: { rows: '2', maxlength: '300' } });
+    descInput.value = draft.description;
+    descInput.addEventListener('input', () => {
+      if (this.abilityDraft) this.abilityDraft = { ...this.abilityDraft, description: descInput.value };
+    });
+    const kindSelect = selectInput(ABILITY_KINDS, draft.effect.kind);
+    kindSelect.addEventListener('change', () => {
+      if (!this.abilityDraft) return;
+      const kind = kindSelect.value as AbilityEffect['kind'];
+      let effect: AbilityEffect;
+      if (kind === 'type-boost') {
+        const typeId = project.creatureTypes[0]?.id ?? 'normal';
+        effect = { kind: 'type-boost', typeId, percent: 150 };
+      } else if (kind === 'status-immunity') {
+        effect = { kind: 'status-immunity', status: 'poison' };
+      } else {
+        effect = { kind: 'pinch-boost', stat: 'attack', percent: 150 };
+      }
+      this.abilityDraft = { ...this.abilityDraft, effect };
+      this.render();
+    });
+    const effectFields: Child[] = [];
+    if (draft.effect.kind === 'type-boost') {
+      const typeSelect = selectInput(
+        project.creatureTypes.map((type) => ({ value: type.id, label: type.name })),
+        draft.effect.typeId,
+      );
+      if (project.creatureTypes.length === 0) {
+        typeSelect.prepend(el('option', { text: 'Sin tipos', attrs: { value: draft.effect.typeId } }));
+      }
+      typeSelect.addEventListener('change', () => {
+        if (this.abilityDraft && this.abilityDraft.effect.kind === 'type-boost') {
+          this.abilityDraft = { ...this.abilityDraft, effect: { ...this.abilityDraft.effect, typeId: typeSelect.value } };
+        }
+      });
+      const percentInput = numberInput(draft.effect.percent, { min: '110', max: '200', 'aria-label': 'Porcentaje' });
+      percentInput.addEventListener('input', () => {
+        const value = readInteger(percentInput);
+        if (value !== null && this.abilityDraft && this.abilityDraft.effect.kind === 'type-boost') {
+          this.abilityDraft = { ...this.abilityDraft, effect: { ...this.abilityDraft.effect, percent: value } };
+        }
+      });
+      effectFields.push(
+        el('div', { class: 'rd-three' }, field('Tipo potenciado', typeSelect), field('Potencia (%)', percentInput)),
+      );
+    } else if (draft.effect.kind === 'status-immunity') {
+      const statusSelect = selectInput(STATUS_LABELS, draft.effect.status);
+      statusSelect.addEventListener('change', () => {
+        if (this.abilityDraft && this.abilityDraft.effect.kind === 'status-immunity') {
+          this.abilityDraft = {
+            ...this.abilityDraft,
+            effect: { kind: 'status-immunity', status: statusSelect.value as BattleStatus },
+          };
+        }
+      });
+      effectFields.push(field('Estado que impide', statusSelect));
+    } else {
+      const statSelect = selectInput(
+        [
+          { value: 'attack', label: 'Ataque físico' },
+          { value: 'specialAttack', label: 'Ataque especial' },
+        ],
+        draft.effect.stat,
+      );
+      statSelect.addEventListener('change', () => {
+        if (this.abilityDraft && this.abilityDraft.effect.kind === 'pinch-boost') {
+          this.abilityDraft = {
+            ...this.abilityDraft,
+            effect: { ...this.abilityDraft.effect, stat: statSelect.value === 'specialAttack' ? 'specialAttack' : 'attack' },
+          };
+        }
+      });
+      const percentInput = numberInput(draft.effect.percent, { min: '110', max: '200', 'aria-label': 'Porcentaje' });
+      percentInput.addEventListener('input', () => {
+        const value = readInteger(percentInput);
+        if (value !== null && this.abilityDraft && this.abilityDraft.effect.kind === 'pinch-boost') {
+          this.abilityDraft = { ...this.abilityDraft, effect: { ...this.abilityDraft.effect, percent: value } };
+        }
+      });
+      effectFields.push(
+        el('div', { class: 'rd-three' }, field('Estadística', statSelect), field('Potencia (%)', percentInput)),
+      );
+    }
+
+    const form = this.formPanel(
+      editing ? `Editar habilidad «${editing}»` : 'Nueva habilidad',
+      el('div', { class: 'cr-id-row' }, field('ID', idInput), field('Nombre', nameInput)),
+      field('Descripción', descInput),
+      field('Efecto', kindSelect),
+      ...effectFields,
+      this.actionsRow(
+        editing ? 'Guardar habilidad' : 'Añadir habilidad',
+        () => {
+          if (!this.abilityDraft) return;
+          const result = saveAbility(project, editing, this.abilityDraft, this.options.getKnownResources?.());
+          if (!result.ok) {
+            this.setStatus(result.error, 'error');
+            return;
+          }
+          this.abilityEditing = result.value.id;
+          this.abilityDraft = structuredClone(result.value);
+          if (this.applyResult(result.project, `Habilidad «${result.value.name}» guardada en el borrador.`)) this.render();
+        },
+        editing
+          ? () => {
+              if (!this.abilityDraft) return;
+              if (!window.confirm(`¿Eliminar la habilidad «${this.abilityDraft?.name ?? editing}» del borrador?`)) return;
+              const result = deleteAbility(project, editing, this.options.getKnownResources?.());
+              if (!result.ok) {
+                this.setStatus(result.error, 'error');
+                return;
+              }
+              if (this.applyResult(result.project, `Habilidad «${this.abilityDraft?.name ?? editing}» eliminada.`)) {
+                const first = result.project.abilities[0];
+                this.abilityEditing = first?.id ?? null;
+                this.abilityDraft = first ? structuredClone(first) : emptyAbility(result.project);
+                this.render();
+              }
+            }
+          : null,
+      ),
+    );
+    this.contentEl.replaceChildren(el('div', { class: 'rd-layout' }, list, form));
+  }
+
   private renderMoves(project: Project): void {
     const draft = this.moveDraft ?? (this.moveDraft = project.moves[0] ? structuredClone(project.moves[0]) : emptyMove(project));
     const editing = this.moveEditing;
@@ -529,12 +717,74 @@ export class RpgDataEditorView {
     descInput.addEventListener('input', () => {
       if (this.moveDraft) this.moveDraft = { ...this.moveDraft, description: descInput.value };
     });
+    const effectiveCategory: MoveCategory = draft.category ?? (draft.power === 0 ? 'status' : 'physical');
+    const categorySelect = selectInput(MOVE_CATEGORY_LABELS, effectiveCategory);
+    categorySelect.addEventListener('change', () => {
+      if (!this.moveDraft) return;
+      const category = categorySelect.value as MoveCategory;
+      const nextStatus =
+        category === 'status' && !this.moveDraft.status
+          ? { status: 'paralysis' as BattleStatus, chance: 100, target: 'target' as const }
+          : this.moveDraft.status;
+      this.moveDraft = {
+        ...this.moveDraft,
+        category,
+        ...(nextStatus ? { status: nextStatus } : {}),
+      };
+      this.render();
+    });
+    const statusValue = draft.status?.status ?? '';
+    const statusSelect = selectInput(
+      [{ value: '', label: 'Sin efecto de estado' }, ...STATUS_LABELS],
+      statusValue,
+    );
+    statusSelect.addEventListener('change', () => {
+      if (!this.moveDraft) return;
+      if (statusSelect.value === '') {
+        const { status: _removed, ...rest } = this.moveDraft;
+        this.moveDraft = rest;
+        this.render();
+        return;
+      }
+      const statusEffect: MoveStatusEffect = {
+        status: statusSelect.value as BattleStatus,
+        chance: this.moveDraft.status?.chance ?? 100,
+        target: this.moveDraft.status?.target ?? 'target',
+      };
+      this.moveDraft = { ...this.moveDraft, status: statusEffect };
+      this.render();
+    });
+    const statusChanceInput = numberInput(draft.status?.chance ?? 100, { min: '1', max: '100', 'aria-label': 'Probabilidad del estado' });
+    statusChanceInput.disabled = !draft.status;
+    statusChanceInput.addEventListener('input', () => {
+      const value = readInteger(statusChanceInput);
+      if (value !== null && this.moveDraft?.status) {
+        this.moveDraft = { ...this.moveDraft, status: { ...this.moveDraft.status, chance: value } };
+      }
+    });
+    const statusTargetSelect = selectInput(
+      [
+        { value: 'target', label: 'Al objetivo' },
+        { value: 'self', label: 'A sí mismo' },
+      ],
+      draft.status?.target ?? 'target',
+    );
+    statusTargetSelect.disabled = !draft.status;
+    statusTargetSelect.addEventListener('change', () => {
+      if (this.moveDraft?.status) {
+        this.moveDraft = {
+          ...this.moveDraft,
+          status: { ...this.moveDraft.status, target: statusTargetSelect.value === 'self' ? 'self' : 'target' },
+        };
+      }
+    });
 
     const form = this.formPanel(
       editing ? `Editar movimiento «${editing}»` : 'Nuevo movimiento',
       el('div', { class: 'cr-id-row' }, field('ID', idInput), field('Nombre', nameInput)),
-      field('Tipo', typeSelect),
+      el('div', { class: 'rd-three' }, field('Tipo', typeSelect), field('Categoría', categorySelect)),
       el('div', { class: 'rd-three' }, field('Potencia (0–250)', powerInput), field('Precisión (1–100)', accuracyInput), field('PP (1–64)', ppInput)),
+      el('div', { class: 'rd-three' }, field('Efecto de estado', statusSelect), field('Probabilidad (1–100)', statusChanceInput), field('Objetivo', statusTargetSelect)),
       field('Descripción', descInput),
       this.actionsRow(
         editing ? 'Guardar movimiento' : 'Añadir movimiento',
